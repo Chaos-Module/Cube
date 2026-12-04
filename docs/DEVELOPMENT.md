@@ -24,6 +24,8 @@ rustup target add thumbv8m.main-none-eabi --toolchain 1.85.1
 
 ## 2. 创建功能包
 
+示例作为独立工程按需添加，仓库无需预置 `plugins/`。后续可将单个示例放入 `plugins/<id>/`；也可用脚手架创建该目录及文件：
+
 ```sh
 python3 tools/new_plugin.py my-feature --name 我的功能
 ```
@@ -261,14 +263,16 @@ target/debug/cubectl inspect dist/band10pro-3.101.043/plugins/my-feature.cube
 
 最终安装到设备的是 `my-feature.cube`。`.ko` 是包内原生模块，不要直接当作功能包投递；手动把普通 ZIP 改后缀也不等于合法 `.cube`。
 
-未传 `--plugin` 时会构建所有 `plugins/*/manifest.json`；可重复传入 `--plugin` 来选择多个功能。构建脚本同时重新生成主平台安装器，但开发功能包时通常只需投递对应 `.cube`。
+未传 `--plugin` 时会构建找到的 `plugins/*/manifest.json`；目录不存在或没有示例时只生成主平台产物。可重复传入 `--plugin` 来选择工程。构建脚本同时重新生成主平台安装器，但开发功能包时通常只需投递对应 `.cube`。
 
-运行项目整体验证前，先构建全部示例包；包测试和 ARM 集成测试需要亮度、输入示例及主平台产物：
+主平台验证只需要主程序和注册表盘产物，不依赖示例源码或功能包，也不执行功能包测试：
 
 ```sh
 python3 tools/build.py --firmware "$FIRMWARE" --zig "$ZIG"
 python3 tools/verify.py --firmware "$FIRMWARE"
 ```
+
+构建时的包格式和 ELF 校验只确认产物满足加载约束；功能业务、页面交互、键盘调用与启停更新需按下文在目标设备单独验收。
 
 ## 8. 自定义图标和包内文件
 
@@ -317,13 +321,12 @@ python3 tools/verify.py --firmware "$FIRMWARE"
 
 - `sdk/c/cube_plugin.h`：当前 C ABI 与键盘结构定义。
 - `sdk/c/entry_043.c`：模块入口、注册和键盘请求实现。
-- `plugins/input-demo/main.c`：文本/数字键盘和文字控件示例。
-- `plugins/brightness/main.c`：原生开关、单选与多级列表示例。
+- 本文第 3 节：包含开关、单选、多级列表及公共键盘调用的完整示例。
 - [包格式与原生 ABI](#package-format)：包容器、二进制元数据与 ABI。
 - [公共键盘协议](#keyboard-protocol)：键盘请求与完成/取消语义。
 - [BUILD.md](BUILD.md)：完整构建、主机检查、ARM 回归与真机验收边界。
 
-本文示例已使用当前工具链完成 ARM 交叉编译，并通过共享 ELF 校验器；这不等于已在真机上运行该示例。
+本文示例供独立创建工程时参考；CI 不编译执行文档代码或运行示例业务测试，示例的构建与真机结果由开发者单独记录。
 
 <a id="package-format"></a>
 

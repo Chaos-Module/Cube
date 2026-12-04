@@ -22,13 +22,16 @@ jobs:
         env:
           FIRMWARE_URL: https://github.com/hrk666666/firmware-archives-public/releases/download/firmware-miwear.watch.p67cn-v3.101.043-c07896c1/miwear.watch.p67cn_v3.101.043_full_a4ce8564.bin
         run: curl --fail --location --retry 3 --silent --show-error --output "$RUNNER_TEMP/firmware.bin" "$FIRMWARE_URL"
-      - name: Build
+      - name: Build platform and any optional example
         run: python3 tools/build.py --firmware "$RUNNER_TEMP/firmware.bin" --zig "$(python3 -c 'import pathlib,ziglang;print(pathlib.Path(ziglang.__file__).parent / "zig")')"
-      - name: Verify source, packages, installer and ARM artifacts
+      - name: Verify platform, installer and ARM platform execution
         run: python3 tools/verify.py --firmware "$RUNNER_TEMP/firmware.bin"
       - run: python3 tools/source_archive.py dist/cube-source.zip
       - name: Create reviewable draft
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --title "Cube $GITHUB_REF_NAME" --notes "" dist/cube-source.zip dist/band10pro-3.101.043/*.bin dist/band10pro-3.101.043/*.ko dist/band10pro-3.101.043/*.json dist/band10pro-3.101.043/SHA256SUMS dist/band10pro-3.101.043/plugins/*.cube
+          shopt -s nullglob
+          artifacts=(dist/band10pro-3.101.043/*.bin dist/band10pro-3.101.043/*.ko dist/band10pro-3.101.043/*.json dist/band10pro-3.101.043/SHA256SUMS dist/band10pro-3.101.043/plugins/*.cube)
+          gh release create "$GITHUB_REF_NAME" --draft --title "Cube $GITHUB_REF_NAME" --notes "" dist/cube-source.zip "${artifacts[@]}"

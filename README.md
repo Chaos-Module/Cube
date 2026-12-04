@@ -18,13 +18,11 @@ cube/
 ├── sdk/
 │   ├── c/                 # C 接口与模块注册入口
 │   └── rust/              # Rust 接口
-├── plugins/
-│   ├── brightness/        # 独立亮度功能包
-│   └── input-demo/        # 独立键盘调用示例
+├── plugins/              # 可选的独立功能包示例目录，按需创建
 ├── installer/main.lua     # 注册表盘与日志界面
 ├── tools/                 # 构建、打包、校验、脚手架和 cubectl
 ├── targets/               # 精确固件身份与接口指纹
-├── tests/                 # C、Python、Lua 与 ARM 集成测试
+├── tests/                 # 主平台、安装器、资源与 ARM 检查
 ├── assets/cube.svg        # 应用与表盘使用的图标
 ├── docs/                  # 当前架构、构建与开发说明
 └── .github/               # CI、发布工作流和协作模板
@@ -59,15 +57,13 @@ python3 tools/verify.py --firmware /path/to/firmware.bin
 
 - `cube-installer-10pro-3.101.043-v1.0.0.bin`：注册表盘。
 - `platform.ko`：原生主程序。
-- `plugins/display-brightness.cube`：亮度功能包。
-- `plugins/input-demo.cube`：键盘调用示例。
 - `build-report.json`、`verification.json`、`SHA256SUMS`：构建信息、验证结果与校验值。
 
-示例包独立安装，注册表盘只部署主程序。固件镜像与构建产物不进入源码仓库。
+`plugins/` 可暂不创建；后续放入单个示例工程后，构建器会额外生成 `plugins/<id>.cube`。示例包独立安装，注册表盘只部署主程序。功能包开发与打包方式见[插件开发文档](docs/DEVELOPMENT.md)。固件镜像与构建产物不进入源码仓库。
 
 ## 验证范围
 
-自动检查覆盖共用校验器、C 业务、Lua 安装器、ARM 交叉编译、实际 ARM 产物集成、生命周期、热更新、键盘和布局。ARM 测试使用模拟的固件 API；目标真机的显示、触摸、动画与稳定性仍需验收，状态记录在构建和验证报告中。
+CI 检查主平台、共用校验器与输入模型、Lua 安装器、资源和主平台 ARM 产物，不运行功能包测试，也不依赖预置示例。ARM 检查覆盖空功能目录下的首页、关于页、页面生命周期和固件身份拒绝，使用模拟的固件 API；目标真机的显示、触摸、动画与稳定性仍需验收，状态记录在构建和验证报告中。
 
 | 设备 | 固件 | AP SHA-256 |
 |---|---|---|

@@ -21,44 +21,43 @@ python3 tools/build.py --firmware /path/to/firmware.bin --zig /path/to/zig
 
 当前主程序版本为 1.0.0，来自 `Cargo.toml`。`installer/main.lua` 的 `BUILD_VERSION` 为 `0x00010000`，构建阶段检查两者一致。关于页直接显示 Cargo 版本；安装器文件名使用 `v1.0.0.bin`。
 
+`plugins/` 及其中的示例工程均可不存在。默认构建始终生成主程序与注册表盘；后续放入单个 `plugins/<id>/` 示例时，构建器会额外编译、打包并校验其 `.cube` 产物。功能包开发说明统一见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
 ## 自动检查
 
-构建后运行全部检查，并在产物目录生成 `verification.json` 与 `SHA256SUMS`：
+构建后运行主平台检查，并在产物目录生成 `verification.json` 与 `SHA256SUMS`：
 
 ```sh
 python3 tools/verify.py --firmware /path/to/firmware.bin
 ```
 
-检查包括固件 ABI、Rust 格式、Python lint/格式、Rust 测试、C 示例编译与业务测试、包与 Lua 测试、ARM 集成测试。各项也可以单独运行：
+检查包括固件 ABI、Rust 格式、Python lint/格式、共用校验器与输入模型的 Rust 测试、安装器与资源测试、主平台 ARM 检查。不运行功能包测试，不需要示例源码或 `.cube` 产物。各项也可以单独运行：
 
 ```sh
 cargo fmt --all -- --check
 cargo test --locked
-cc -std=c11 -Wall -Wextra -Werror -DCUBE_HOST_TEST -Isdk/c tests/brightness_host.c plugins/brightness/main.c -o /tmp/cube-brightness-host
-/tmp/cube-brightness-host
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 python3 tests/arm_smoke.py --firmware /path/to/firmware.bin
 ```
 
-包测试依赖已构建产物。`CUBECTL` 环境变量可指定桌面校验器路径。
+Python 的安装器产物检查与 ARM 检查依赖已构建的主程序和注册表盘。`verification.json` 显式记录 `feature_package_tests: "not run"`；可选功能包出现在校验值清单中仅用于确认文件身份，不代表其业务通过测试。
 
 ## 回归覆盖
 
 - `firmware_check` 从精确 AP 独立解码生命周期槽位、正式 thunk、原生 cursor getter 和 label class 的内容高度默认值。
-- ARM 测试通过 Unicorn 加载实际主程序与功能模块，执行重定位、构造函数、注册、导入、亮度操作、启停、删除和热更新；更新测试实际修改模块数据，检查执行结果。
-- 页面回归覆盖多次退出重开、逐级返回、缓存逻辑页切换、父子页不同回调顺序、迟到事件、息屏恢复、对象身份和翻阅位置。
-- 多功能回归加载具有独立描述符、静态状态和预设行为的实际 ARM 模块，覆盖 36 次父页重建返回、两种退出顺序、三类回调上下文、缓存复用与描述符重建，核对图标来源及执行模块。另检查八级导航、键盘完成/取消后恢复调用功能、未绑定页面、后台模块调用、迟到回调，以及返回先于待发送跳转时取消请求。
-- 首帧检查在 on_start/resume 前读取目标列表，记录切换窗口内的控件修改、目录扫描和模块加载，要求窗口内没有这些操作，也没有额外全屏容器。
-- 布局检查使用两组字体度量，覆盖短长版本号、图标与首行避让、内容高度编码，以及关于页图标、Cube、版本、developers、@Lhy、License、AGPL-3.0-only 的顺序和居中。关于页不得创建列表项，内容由 `about.rs` 的 NAME、SECTIONS 和 Cargo 元数据提供。
-- 键盘检查覆盖中文、英文、符号、数字、点选光标、多字节编辑、长度限制、完成/取消/重开、息屏草稿、滚动状态和数字键区横向展开。设备输入请求原地重置静态存储，避免多个 4 KiB 临时对象进入 UI 任务栈。
+- Rust 测试覆盖元数据的目标与 ABI 绑定、路径 id 约束、CRC，以及 UTF-8、拼音候选和数字输入模型。
+- ARM 检查通过 Unicorn 加载实际主程序，执行重定位、构造函数、系统应用注册、32/36 字节状态读取，以及错误固件指纹拒绝；适配器拒绝加载功能模块。
+- 空功能目录下的页面回归覆盖 20 次首页、关于页、返回与应用重进，两种父子页退出顺序、息屏恢复和空 resume 参数；检查每次应用入口只扫描一次，子页返回不扫描，空闲脉冲不重建页面。
+- 首页与关于页切换时检查离场内容保持可见，切换窗口内没有控件更新或目录扫描。
+- 关于页布局使用两组字体度量，覆盖图标、Cube、版本、developers、@Lhy、License、AGPL-3.0-only 的顺序、居中、内容高度及缓存返回的对象与翻阅位置。关于页不得创建列表项，内容由 `about.rs` 的 NAME、SECTIONS 和 Cargo 元数据提供。
 - Lua 测试覆盖注册幂等、重启后已有目录部署、替换失败恢复、构建版本不匹配、执行中重复点击、日志到底/手动翻阅/容量/清空、局部触摸与系统事件冒泡，以及失败后重试；固件检查独立核对 Lua 滚动与图片方法表。ARM 回归执行实际固件的 Lua 滚动包装器，仅模拟 VM 读参和末端滚动接口，核对最终传入的滚动轴、位移与动画标志。
-- 图标测试检查白色圆底、镂空、彩色图形与圆外 alpha；包测试检查容器、CRC、SHA、路径、目标与 ELF 约束。
+- 图标测试检查白色圆底、镂空、彩色图形与圆外 alpha；注册表盘容器检查 12 位数字 ID、设备 Lua 资源目录及实际产物中的入口与载荷。
 
-ARM 测试的固件接口由适配器模拟，不等于完整固件或真机运行。真机验收需记录设备、固件、源码提交、产物 SHA、操作步骤与结果，确认安装、显示、触摸、动画、物理亮度、息屏恢复和模块清理。
+功能包业务、多功能导航、设备键盘界面、启停、删除和热更新不在当前自动回归范围内，开发者按 [DEVELOPMENT.md](DEVELOPMENT.md) 单独验收。ARM 检查的固件接口由适配器模拟，不等于完整固件或真机运行。真机验收需记录设备、固件、源码提交、产物 SHA、操作步骤与结果，确认安装、显示、触摸、动画与息屏恢复。
 
 ## GitHub 工作流
 
-CI 执行相同构建与验证，归档对应源码和产物。`v*` 标签触发发布工作流，创建使用标签版本号的草稿 Release，不自动生成发布说明。固件只在 runner 的临时目录下载。
+CI 执行相同主平台检查，归档对应源码和产物；存在独立示例时随构建打包，不执行功能包测试。`v*` 标签触发发布工作流，创建使用标签版本号的草稿 Release，不自动生成发布说明。有 `.cube` 时附加发布，没有时只发布主平台与源码，空通配符不会作为附件路径传入。固件只在 runner 的临时目录下载。
 
 在标准 Git 仓库中可导出当前源码：
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run project checks and write an auditable result next to artifacts."""
+"""Check the platform and installer without testing optional feature packages."""
 
 import argparse
 import hashlib
@@ -31,24 +31,7 @@ def main():
         ("python-format", [sys.executable, "-m", "ruff", "format", "--check", "tools", "tests"]),
         ("rust-core", ["cargo", "test", "--locked"]),
         (
-            "c-plugin-build",
-            [
-                "cc",
-                "-std=c11",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DCUBE_HOST_TEST",
-                "-Isdk/c",
-                "tests/brightness_host.c",
-                "plugins/brightness/main.c",
-                "-o",
-                "work/verification/brightness-host",
-            ],
-        ),
-        ("c-plugin-behavior", [str(logs / "brightness-host")]),
-        (
-            "package-and-lua",
+            "installer-and-assets",
             [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"],
         ),
         (
@@ -76,6 +59,7 @@ def main():
     )
     report = {
         "source_revision": revision.stdout.strip() if revision.returncode == 0 else None,
+        "feature_package_tests": "not run",
         "checks": results,
         "arm_integration": arm,
         "device_validation": "not performed",
@@ -94,7 +78,7 @@ def main():
         if p.is_file() and p.name != "SHA256SUMS"
     ]
     (TARGET / "SHA256SUMS").write_text("\n".join(sums) + "\n")
-    print("All project checks passed; device validation remains pending.")
+    print("Platform checks passed; feature packages are not tested; device validation is pending.")
 
 
 if __name__ == "__main__":
