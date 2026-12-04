@@ -1,10 +1,10 @@
 # Cube 功能包开发指南
 
-本文件是仓库唯一维护的插件开发文档；后续直接更新本文件，不按主程序版本另建开发文档。所有命令均以标准 GitHub 仓库根目录为工作目录。
+本文件完整说明功能包的环境准备、工程结构、公共接口、页面与键盘、资源与持久设置、包格式、构建、安装及验收。开发所需的接口声明和约束均直接列在本文，无需额外查阅其它文档或源码。后续只更新这一份指南，不按主程序版本拆分。所有命令均以完整源码仓库根目录为工作目录。
 
 适用基线：Cube 1.0.0，小米手环 10 Pro，固件 3.101.043。
 
-开发和构建统一使用本文定义的 SDK 与功能包规范。接口以 `sdk/c/cube_plugin.h` 为准，示例优先使用 C。项目许可证为 **AGPL-3.0-only**。
+开发和构建统一使用本文定义的 SDK 与功能包规范，优先使用 C；完整公共 C 接口和 Rust 对接方式均在本文内列出。项目许可证为 **AGPL-3.0-only**。
 
 ## 1. 准备开发环境
 
@@ -15,12 +15,19 @@
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install -r requirements-dev.txt
+python3 -m pip install unicorn==2.1.3 lupa==2.6 ziglang==0.13.0 ruff==0.11.13 resvg_py==0.5.0 Pillow==11.3.0
 rustup toolchain install 1.85.1 --profile minimal --component rustfmt
 rustup target add thumbv8m.main-none-eabi --toolchain 1.85.1
 ```
 
-构建器接受目标 AP，或包含目标 AP 的完整固件包，并校验 SHA-256。固件不包含在源码或开发文档内，不能用其它机型/固件文件替代。
+构建器接受以下两种精确固件输入，并核对 SHA-256：
+
+| 输入 | SHA-256 |
+|---|---|
+| 3.101.043 完整 OTA 包，其中包含 vela_ap.bin | `a4ce8564778624f8287ea91015867dc1725b649fbc10f2c4fa4b6813af7bc4d9` |
+| 3.101.043 AP 本体，13,795,728 字节 | `519307675665e4866d722a8119a98589c397b614ac3294cb87bfc86de45756ec` |
+
+固件作为开发者提供的外部构建输入，不随源码分发，不能用其它机型或版本替代。原生目标为 ARMv8-M Mainline、Thumb Cortex-M33、软浮点；Rust 目标名为 `thumbv8m.main-none-eabi`。
 
 ## 2. 创建功能包
 
@@ -40,13 +47,13 @@ plugins/my-feature/
 
 可在功能包工程根目录（如 `plugins/my-feature/`）添加统一命名的 `resources/`，其中的普通文件和子目录会自动装入 `.cube`；空文件和空目录也会保留。不需要在 JSON 中声明资源清单。`settings/` 是设备运行时目录，不随包分发。
 
-目录中根层的所有 `.c` 文件都会参与构建。`sdk/c/entry_043.c` 由工具自动加入，负责模块构造与注册，不需要复制或再实现一个 `module_main`。
+目录根层的所有 `.c` 文件都会参与构建。构建器自动加入模块入口：构造函数通过本地控制节点注册静态 `cube_plugin` 描述符，并避免重复注册。功能代码只需提供本文示例中的描述符与五个回调，无需再实现 `module_main` 或构造函数。
 
 `id` 必须匹配 `[a-z][a-z0-9_-]{0,30}`，与 C 描述符中的 `id` 完全一致；`modules`、`plugin`、`archive` 是平台保留名，不能作为包 id。设备路径中的“包名”始终指这个 id，不使用可含中文的显示名称。显示名称使用 UTF-8，最多 63 字节。插件 id 不要使用显示名称、中文或文件路径。
 
 ### 当前元数据
 
-脚手架生成的 `manifest.json` 如下，不要省略字段：
+工程中的 `manifest.json` 使用以下固定字段，字段名必须与示例一致，不省略也不增加自定义键：
 
 ```json
 {
@@ -62,6 +69,8 @@ plugins/my-feature/
   "module": "module.ko"
 }
 ```
+
+`version_code` 为 1～4,294,967,295 的整数；`version` 最多 15 个 ASCII 字节，格式为 `数字.数字.数字`，可追加由字母、数字、点和连字符组成的 `-预发布标记`。`name` 为 1～63 个 UTF-8 字节，不能包含 ASCII 控制字符。`schema=1`、`abi=1`、`permissions="full"` 和目标字符串固定，图标与模块文件名分别为 `icon.bin`、`module.ko`。
 
 当前规范只有这一套。`schema` 与 `abi` 是格式/接口标识；`version` 是该功能自己的显示版本，`version_code` 是该功能自己的更新序号，二者并非两套功能包规范，也不需要与 Cube 主程序版本相同。
 
@@ -200,7 +209,7 @@ const cube_plugin_v1 cube_plugin = {
 
 功能包只绘制自己的业务内容。Cube 自动提供标题、返回、图标、版本号，以及一级页面底部的“启用功能”和“删除功能”，不要重复添加这些平台管理项。
 
-最多 8 层页面导航；`page_count` 是逻辑页面数量，可以大于 8，但同时压栈的深度不能超过 8。原生页面动画和生命周期由平台管理。
+最多 8 层页面导航；`page_count` 是逻辑页面数量，范围 1～256，可以大于 8，但同时压栈的深度不能超过 8。原生页面动画和生命周期由平台管理。
 
 公共列表按行位置、action、类型和来源复用控件。每次 `render` 应按稳定顺序声明所有当前行；状态变化后修改数据，再请求 redraw。
 
@@ -252,7 +261,7 @@ CUBE_INPUT_NUMBER | CUBE_INPUT_DECIMAL | CUBE_INPUT_SIGNED
 
 ## 7. 编译与校验
 
-设置精确固件路径，并使用 requirements 中的 Zig：
+设置精确固件路径，并使用已安装的 Zig 0.13.0：
 
 ```sh
 FIRMWARE=/absolute/path/to/firmware.bin
@@ -320,7 +329,7 @@ python3 tools/verify.py --firmware "$FIRMWARE"
   settings/        # 长久设置，由模块自行读写，如 settings/config.json
 ```
 
-C SDK 提供 `CUBE_DATA_ROOT`、`CUBE_RESOURCES_DIR`、`CUBE_SETTINGS_DIR`；Rust 提供相同含义的 `DATA_ROOT`、`RESOURCES_DIR`、`SETTINGS_DIR`，原生 ABI 不变。例如 C 中可使用 `CUBE_DATA_ROOT "my-feature/" CUBE_SETTINGS_DIR "/config.json"`。
+C 中的 `CUBE_DATA_ROOT` 为 `"/data/cube/"`，`CUBE_RESOURCES_DIR` 为 `"resources"`，`CUBE_SETTINGS_DIR` 为 `"settings"`；Rust 的 `DATA_ROOT`、`RESOURCES_DIR`、`SETTINGS_DIR` 值相同。例如 C 可使用 `CUBE_DATA_ROOT "my-feature/" CUBE_SETTINGS_DIR "/config.json"`。平台只创建目录，配置文件的格式、默认值、加载和保存由功能自行实现。
 
 热更新会整目录替换 `resources/`，新版不再携带的旧资源随之移除；加载或激活失败时恢复原模块和原资源。中断后的恢复也按模块的 trial 提交标记处理。资源名称和内容的 SHA-256 参与版本身份比较，同一 `version_code` 修改资源也会被拒绝。
 
@@ -328,22 +337,122 @@ C SDK 提供 `CUBE_DATA_ROOT`、`CUBE_RESOURCES_DIR`、`CUBE_SETTINGS_DIR`；Rus
 
 公共 SDK 没有通用文件读写 API，模块仍自行维护业务文件，路径约定不会构成原生权限沙箱。桌面离线导入 `cubectl import PACKAGE DIRECTORY` 中的 DIRECTORY 为 Cube 数据根目录：代码写入 `DIRECTORY/modules/<id>/`，资源写入 `DIRECTORY/<id>/resources/`，已有 `DIRECTORY/<id>/settings/` 保留。
 
-当前模块拥有完整原生权限，不是权限沙箱。示例仅使用公共 SDK；如需额外固件接口，应独立核对当前精确 AP 的入口地址与调用 ABI，不能拿其它设备或版本的地址替用。
+### 读取资源与保存配置
+
+以下文件接口仅用于本文指定的 3.101.043 AP，地址已经包含 Thumb 位。字符串均以 NUL 结束，长度与读写返回值均按字节计数，使用 C ABI：
+
+| 操作 | 函数指针地址 | 签名 |
+|---|---|---|
+| 打开 | `0x0c1d0a29` | `int32_t open(const char *path, uint32_t flags, uint32_t mode)` |
+| 关闭 | `0x0c1b9e49` | `int32_t close(int32_t fd)` |
+| 读取 | `0x0c1d129d` | `int32_t read(int32_t fd, void *buffer, uint32_t bytes)` |
+| 写入 | `0x0c1d2641` | `int32_t write(int32_t fd, const void *buffer, uint32_t bytes)` |
+| 定位 | `0x0c1d0525` | `int64_t seek(int32_t fd, int64_t offset, uint32_t whence)` |
+| 同步 | `0x0c1d2a7d` | `int32_t fsync(int32_t fd)` |
+| 建目录 | `0x0c1d05e9` | `int32_t mkdir(const char *path, uint32_t mode)` |
+| 重命名 | `0x0c1d12e9` | `int32_t rename(const char *from, const char *to)` |
+| 删除 | `0x0c1eabe1` | `int32_t remove(const char *path)` |
+
+例如绑定打开接口：
+
+```c
+int32_t (*open_file)(const char *, uint32_t, uint32_t) =
+    (void *)(uintptr_t)0x0c1d0a29u;
+```
+
+读取资源使用 flags=1；写入并允许创建使用 flags=6，文件 mode 可用 `0600`。打开成功返回非负 fd，失败返回负值。read/write 返回实际完成字节数，必须处理短读、短写；read 返回 0 表示到达末尾。seek 的 whence 为 0（文件头）、1（当前位置）、2（文件尾），返回新位置或负错误。close、fsync、mkdir、rename、remove 成功返回 0，失败返回非零。
+
+资源从 `/data/cube/<id>/resources/` 读取。长久设置可保存为 `/data/cube/<id>/settings/config.json` 或自定二进制格式。写配置前移除自己的遗留临时文件，再写入新的临时文件；完整写入且 fsync、close 成功后提交 rename。rename 失败时保留旧配置并报告错误。flags=6 本身不保证截断已有文件，不能依赖它直接覆盖长短不同的配置内容。
+
+文件操作应安排在初始化或受控后台任务中；避免在 render 或交互回调中执行长时间 I/O。模块拥有完整原生权限，路径约定用于组织数据，不构成权限沙箱；其它硬件功能需要开发者针对同一精确 AP 单独确认接口和调用 ABI。
 
 平台回调在 UI owner 上执行。不要在 render/event 中阻塞等待、扫描目录或做大量计算；自有后台任务不能直接修改 UI，需要按平台串行上下文提交状态更新。自建控件应幂等创建，不能在事件派发期间销毁正在处理事件的对象树。
 
 主平台不随功能停用或删除而热卸载已加载代码；旧映像驻留到重启。本次启动最多 16 个功能槽位、32 个驻留映像（包括失败加载），已删除 id 需重启后再安装。
 
-## 11. 开发资料
+## 11. 完整公共 C 接口
 
-- `sdk/c/cube_plugin.h`：当前 C ABI 与键盘结构定义。
-- `sdk/c/entry_043.c`：模块入口、注册和键盘请求实现。
-- 本文第 3 节：包含开关、单选、多级列表及公共键盘调用的完整示例。
-- [包格式与原生 ABI](#package-format)：包容器、二进制元数据与 ABI。
-- [公共键盘协议](#keyboard-protocol)：键盘请求与完成/取消语义。
-- [BUILD.md](BUILD.md)：完整构建、主机检查、ARM 回归与真机验收边界。
+以下直接列出当前公共接口。前面的 C 示例通过构建器提供的头声明使用这些类型；本节完整给出它们的常量、字段与函数签名，阅读指南无需再打开接口源码。
 
-本文示例供独立创建工程时参考；CI 不编译执行文档代码或运行示例业务测试，示例的构建与真机结果由开发者单独记录。
+```c
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#include <stdint.h>
+#include <stddef.h>
+#define CUBE_ABI_V1 1u
+#define CUBE_DATA_ROOT "/data/cube/"
+#define CUBE_RESOURCES_DIR "resources"
+#define CUBE_SETTINGS_DIR "settings"
+#define CUBE_DESCRIPTOR_MAGIC UINT32_C(0x31414243) /* CBA1 */
+#define CUBE_ROW_INFO 1u
+#define CUBE_ROW_LINK 2u
+#define CUBE_ROW_SWITCH 4u
+#define CUBE_ROW_CHECKED 8u
+#define CUBE_ROW_RADIO 16u
+#define CUBE_ROW_TEXT 32u /* plain white wrapping text; no card/event/subtitle */
+#define CUBE_ROW_WRAP 64u /* wrap primary title and grow card height */
+#define CUBE_ROW_MARQUEE 128u /* one-line circular scrolling primary title */
+
+typedef struct cube_host_v1 {
+    uint32_t size, abi, owner;
+    int32_t (*open_page)(uint32_t owner, uint32_t page);
+    void (*redraw)(uint32_t owner);
+} cube_host_v1;
+typedef struct cube_ui_v1 {
+    uint32_t size, abi, owner, parent;
+    uint32_t (*row)(uint32_t parent, const char *title, const char *subtitle,
+                    uint32_t action, uint32_t flags);
+} cube_ui_v1;
+typedef struct cube_plugin_v1 {
+    uint32_t size, magic, abi;
+    const char *id;
+    uint32_t page_count;
+    int32_t (*activate)(const cube_host_v1 *host);
+    int32_t (*deactivate)(void);
+    const char *(*title)(uint32_t page);
+    int32_t (*render)(uint32_t page, const cube_ui_v1 *ui);
+    int32_t (*event)(uint32_t page, uint32_t action);
+} cube_plugin_v1;
+/* Define this descriptor in the module. Every callback is mandatory. The host
+ * and descriptor remain alive until reboot; ui is borrowed during render only.
+ * Callback execution is serialized on the platform's UI owner thread. */
+extern const cube_plugin_v1 cube_plugin;
+int32_t cube_register_plugin(const cube_plugin_v1 *descriptor);
+#define CUBE_INPUT_STANDARD 0u
+#define CUBE_INPUT_NUMBER 1u
+#define CUBE_INPUT_DECIMAL 256u
+#define CUBE_INPUT_SIGNED 512u
+typedef int32_t (*cube_input_complete)(uint32_t owner,uint32_t user_data,uint32_t accepted,const char *text);
+typedef struct cube_input_v1 {
+    uint32_t size, abi, owner, mode;
+    const char *title, *initial;
+    uint32_t capacity; /* bytes INCLUDING final NUL; 1..4096 */
+    cube_input_complete complete;
+    uint32_t user_data;
+} cube_input_v1;
+/* Request is copied synchronously. Callback/user_data must survive until the
+ * session ends; text is UTF-8 and borrowed only during complete(). Nonzero
+ * on accepted input rejects the value and leaves the keyboard open. */
+int32_t cube_keyboard_open_043(const cube_input_v1 *request);
+#if defined(__arm__)
+_Static_assert(sizeof(cube_host_v1)==20, "host ABI");
+_Static_assert(sizeof(cube_ui_v1)==20, "UI ABI");
+_Static_assert(sizeof(cube_plugin_v1)==40, "plugin ABI");
+_Static_assert(sizeof(cube_input_v1)==36, "input ABI");
+#endif
+```
+
+目标为 32 位小端，普通字段和指针按 4 字节对齐，不使用额外 packed 布局：
+
+| 结构 | 字节数 | 用途 |
+|---|---|---|
+| cube_host_v1 | 20 | 激活期间可保存的 host 及导航/刷新回调 |
+| cube_ui_v1 | 20 | 仅当前 render 有效的 UI 借用接口 |
+| cube_plugin_v1 | 40 | 直到重启均保持有效的不可变模块描述符 |
+| cube_input_v1 | 36 | 同步复制的键盘请求 |
+
+每次传入 size 均填对应结构的 sizeof，abi 均为 1。所有回调、描述符、id 和页面标题必须具有要求的存活期；跨语言函数使用 C ABI。标准 C 构建器负责注册入口，`cube_register_plugin` 用于自定义入口，`cube_keyboard_open_043` 用于前台事件请求键盘。函数成功返回 0，失败返回非零；键盘错误通常为负值。
+
+文档示例由开发者按需建立为独立工程。主平台 CI 不创建示例目录，不编译执行文档中的功能代码，也不运行功能包业务测试；示例的目标设备结果由开发者单独记录。
 
 <a id="package-format"></a>
 
@@ -389,11 +498,30 @@ C SDK 提供 `CUBE_DATA_ROOT`、`CUBE_RESOURCES_DIR`、`CUBE_SETTINGS_DIR`；Rus
 
 图标头为 19 10 00 00、u16 width=90、u16 height=90、u32 stride=360，再跟逐像素 BGRA。圆心为 (44.5,44.5)，圆外像素透明。设备同时核对尺寸、格式、长度、SHA 和圆外 alpha。
 
-ELF 要求 ARM EABI5、软浮点、ET_REL、有代码段及构造数组，零未定义符号，符号/节/重定位引用有效；接受的重定位以 crates/core/src/elf.rs 为准。
+### ELF 加载约束
+
+- ELF32、小端、版本 1，类型 ET_REL=1，机器 ARM=40，EABI5，禁止硬浮点 ABI 标志。
+- ELF 头为 52 字节，节头为 40 字节，节数 1～256，所有节数据范围必须落在模块内；NOBITS 节不要求占文件数据。
+- 至少有一个非空、可分配且可执行的代码节，以及至少包含一个 4 字节项的 INIT_ARRAY 构造数组。
+- 必须含 SYMTAB，符号项为 16 字节并链接到有效 STRTAB。除首个空符号外不得有未定义符号，符号引用的名称和节编号须有效。
+- 只接受 8 字节项的 REL 重定位，不接受 RELA。重定位所关联的符号表、目标可分配节及符号编号须有效；非 NONE 项的 4 字节目标范围不能越过所属节。
+
+| 重定位编号 | 名称 |
+|---|---|
+| 0 | R_ARM_NONE |
+| 2 | R_ARM_ABS32 |
+| 10 | R_ARM_THM_CALL |
+| 30 | R_ARM_THM_JUMP24 |
+| 38 | R_ARM_TARGET1 |
+| 42 | R_ARM_PREL31 |
+| 47 | R_ARM_THM_MOVW_ABS_NC |
+| 48 | R_ARM_THM_MOVT_ABS |
+
+构建器合并代码/数据节并保留构造数组，将 `.text`、`.rodata`、`.data`、`.bss` 排成连续地址；只读数据至少按 8 字节对齐，其余至少按 4 字节对齐，构造数组带可写标志。手动构建也必须完成这一规范化，保留校验所需的符号与重定位信息。
 
 ### CBA1
 
-权威定义位于 sdk/c/cube_plugin.h 与 sdk/rust/src/lib.rs。32 位 ABI 中，HostV1 和 UiV1 各为 20 字节，PluginV1 为 40 字节。
+完整结构及函数声明已在本文第 11 节直接列出。32 位 ABI 中，HostV1 和 UiV1 各为 20 字节，PluginV1 为 40 字节。
 
 PluginV1 包含 size、magic=CBA1、abi、id、page_count，以及 activate、deactivate、title、render、event 五个函数指针，五者均不可缺省。
 
@@ -436,6 +564,99 @@ UiV1 提供 parent 与 row(parent,title,subtitle,action,flags)。subtitle 可传
 
 ## 14. Rust 功能包
 
-`sdk/rust` 提供与 C 相同的 `repr(C)` 接口。Rust 模块应使用 `no_std` 的 `staticlib`，提供静态描述符，从 `.init_array` 构造函数调用 `register_043(&DESCRIPTOR)`。最终仍须生成并检查相同的 ARM ELF32 ET_REL、原生构造数组和包容器。
+Rust 使用与第 11 节相同的 C ABI：结构采用 `repr(C)`；C 的 uint32_t/int32_t 对应 u32/i32，字符串对应 `*const u8`，回调对应 `unsafe extern "C" fn`。PluginV1 内的五个回调及 InputV1.complete 使用 `Option<unsafe extern "C" fn(...)>`，必需回调均填写 Some；HostV1 和 UiV1 提供的回调使用直接函数指针。32 位结构大小、字段顺序、常量值、所有权和存活期要求与 C 完全相同。
 
-当前 `tools/new_plugin.py` 和 `tools/build.py --plugin` 的自动目录流程只处理 C 源码，不提供 Rust 插件自动脚手架；Rust 插件需自行接入链接、ELF 规范化和打包步骤。C 与 Rust 都只以当前 SDK 规范为准。
+公共 Rust 类型为 `HostV1`、`UiV1`、`PluginV1`、`InputV1`，字段名与 C 对应；ABI 常量为 `ABI_V1=1`、`DESCRIPTOR_MAGIC=0x31414243`。控件常量去掉 C 名称的 `CUBE_` 前缀，如 `ROW_SWITCH=4`；键盘常量为 `INPUT_STANDARD=0`、`INPUT_NUMBER=1`、`INPUT_DECIMAL=256`、`INPUT_SIGNED=512`。路径常量及值已在第 10 节列出。
+
+ARM 构建中提供两个函数：
+
+```rust
+pub unsafe fn register_043(descriptor: &'static PluginV1) -> i32;
+pub unsafe fn keyboard_open_043(request: &InputV1) -> i32;
+```
+
+二者成功返回 0。前者在构造阶段发布不可变描述符，后者从当前前台功能的交互回调请求键盘。Rust 必须提供 panic_handler、静态描述符、module_main 和 `.init_array` 构造函数。C 自动目录流程只编译 C 文件，Rust 工程使用下面的手动流程。
+
+以 `plugins/my-feature/` 为例，工程根目录放第 2 节定义的 manifest.json 以及可选资源目录；Rust 项目配置如下：
+
+```toml
+[package]
+name = "my-feature"
+version = "1.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+cube-sdk = { path = "../../sdk/rust" }
+
+[profile.release]
+panic = "abort"
+opt-level = "z"
+lto = true
+codegen-units = 1
+
+[workspace]
+```
+
+功能代码使用 `#![no_std]`，定义 `static DESCRIPTOR: cube_sdk::PluginV1`，提供第 3 节说明的五个回调；回调语义、页面与键盘用法均按本文执行。描述符、函数及字符串保持静态有效。入口可采用以下形式，REGISTERED 仅在串行构造阶段访问：
+
+```rust
+static mut REGISTERED: bool = false;
+
+#[no_mangle]
+pub unsafe extern "C" fn cube_module_ctor() {
+    if !REGISTERED && cube_sdk::register_043(&DESCRIPTOR) == 0 {
+        REGISTERED = true;
+    }
+}
+
+#[used]
+#[link_section = ".init_array"]
+static CTOR: unsafe extern "C" fn() = cube_module_ctor;
+
+#[no_mangle]
+pub unsafe extern "C" fn module_main() -> i32 {
+    cube_module_ctor();
+    if REGISTERED { 0 } else { -1 }
+}
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    loop { core::hint::spin_loop(); }
+}
+```
+
+完成业务回调后，在仓库根目录编译、链接和打包。下列命令指定临时输出目录，并调用构建工具完成节规范化、图标生成和资源打包：
+
+```sh
+mkdir -p work/rust-feature
+RUSTFLAGS="-C target-cpu=generic" cargo build \
+  --manifest-path plugins/my-feature/Cargo.toml --release \
+  --target thumbv8m.main-none-eabi --target-dir work/rust-feature/target
+cargo build -p cubectl --locked
+RUST_SYSROOT=$(rustc --print sysroot)
+RUST_HOST=$(rustc -vV | sed -n 's/^host: //p')
+RUST_LLD="$RUST_SYSROOT/lib/rustlib/$RUST_HOST/bin/rust-lld"
+"$RUST_LLD" -flavor gnu -r --gc-sections \
+  -u module_main -u cube_module_ctor -T tools/module.ld \
+  -o work/rust-feature/module.ko \
+  work/rust-feature/target/thumbv8m.main-none-eabi/release/libmy_feature.a
+python3 - <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools")
+import assets, elf, package
+module = Path("work/rust-feature/module.ko")
+elf.normalize(module)
+project = Path("plugins/my-feature")
+icon = (project / "icon.bin").read_bytes() if (project / "icon.bin").is_file() else assets.icon(90)
+package.build(project / "manifest.json", module, icon, Path("work/rust-feature/my-feature.cube"))
+PY
+target/debug/cubectl verify-elf work/rust-feature/module.ko
+target/debug/cubectl inspect work/rust-feature/my-feature.cube
+```
+
+成功生成的 `work/rust-feature/my-feature.cube` 按第 9 节投递与安装。Rust 包与 C 包使用同一容器、目标、资源目录、持久设置路径、版本递增规则及设备验收步骤。

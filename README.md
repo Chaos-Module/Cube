@@ -59,7 +59,7 @@ python3 tools/verify.py --firmware /path/to/firmware.bin
 - `platform.ko`：原生主程序。
 - `build-report.json`、`verification.json`、`SHA256SUMS`：构建信息、验证结果与校验值。
 
-`plugins/` 可暂不创建；后续放入单个示例工程后，构建器会额外生成 `plugins/<id>.cube`。示例包独立安装，注册表盘只部署主程序。功能包开发与打包方式见[插件开发文档](docs/DEVELOPMENT.md)。固件镜像与构建产物不进入源码仓库。
+`plugins/` 可暂不创建；后续放入单个示例工程后，构建器会额外生成 `plugins/<id>.cube`。示例包独立安装，注册表盘只部署主程序。功能包开发与打包方式见[功能包开发指南（单文件）](docs/DEVELOPMENT.md)。固件镜像与构建产物不进入源码仓库。
 
 ## 验证范围
 
@@ -73,7 +73,7 @@ CI 检查主平台、共用校验器与输入模型、Lua 安装器、资源和�
 
 - [项目架构](docs/ARCHITECTURE.md)
 - [构建与验证](docs/BUILD.md)
-- [插件开发文档：包格式、SDK 与键盘接口](docs/DEVELOPMENT.md)
+- [功能包开发指南：环境、SDK、资源、存储与打包（单文件）](docs/DEVELOPMENT.md)
 - [原生控件与页面生命周期依据](docs/FIRMWARE-UI.md)
 - [贡献方式](CONTRIBUTING.md)
 - [第三方声明](THIRD_PARTY_NOTICES.md)
