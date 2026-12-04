@@ -9,7 +9,9 @@ python3 tools/new_plugin.py hello_from_cube --host chaos --name "从 Cube 开发
 python3 tools/chaos_authoring.py ./build/hello_from_cube --core ../Chaos-Module-Core --output ./build/chaos-arm
 ```
 
-修改生成的 `main.c` 和 `chaos.json`，再次运行构建即可。Chaos 的 ID 使用下划线。当前目标为 `p67-3.101.043`，输出通过 Chaos 校验器的 ARM `.elf`，用于实验 SDK 和原厂加载器验证。Chaos 的签名打包、同步器投递和实机安装仍在开发中。
+修改生成的 `main.c` 和 `chaos.json` 后重新构建。Chaos ID 使用小写字母、数字或下划线，首字符为字母。当前目标为 `p67-3.101.043`。工具输出通过 Chaos 校验器的 ARM `.elf` 及可导入同步器的 `.chaos-module`。包记录 SDK ABI、精确 AP 指纹、长度和 SHA-256。
+
+经 Core 构建者审查的包可通过 `build.py --target p67-3.101.043 --p2-probe --approve-module <package.chaos-module>` 固定到实验 Core。安装匹配的 Core 后，在 Android 同步器的「设备 → 管理模块」内导入包。同步器和手环均核对该模块的摘要。不同版本要重新批准，实机蓝牙和签名发行另外验收。
 
 下面各节说明 Cube 运行时的功能包和 `.cube` 投递方式。两种目标可以共用 Cube 的开发工具，构建时选择各自的宿主 ABI。
 

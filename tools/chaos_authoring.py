@@ -69,16 +69,15 @@ def build(directory, core, output, clang, linker):
             linker_path, "-r", "--gc-sections", "--strip-debug", "-u", "CHAOS_MODULE_DESCRIPTOR",
             "-T", str(script), "-o", str(artifact), *objects,
         ], check=True)
-        # Run Core's own validator as a process from the checkout selected by the developer.
+        package = products / f"{identifier}.chaos-module"
         subprocess.run([
-            sys.executable, "-c",
-            "from pathlib import Path; import sys; from toolchain.elf_postprocess import validate_artifact; "
-            "validate_artifact(Path(sys.argv[1]), descriptor_id=sys.argv[2])",
-            str(artifact), identifier,
+            sys.executable, "-m", "toolchain.module_package", str(artifact),
+            str(directory / "chaos.json"), str(package),
         ], cwd=core, check=True)
         output.mkdir(parents=True, exist_ok=True)
         result = output / artifact.name
-        result.write_bytes(artifact.read_bytes())
+        shutil.copyfile(artifact, result)
+        shutil.copyfile(package, output / package.name)
     return result
 
 
