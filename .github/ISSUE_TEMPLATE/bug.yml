@@ -1,0 +1,37 @@
+name: 故障报告
+description: 报告可复现的设备、功能包或构建问题
+body:
+  - type: input
+    id: revision
+    attributes:
+      label: 源码版本及产物 SHA-256
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: 机型及完整固件版本
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 操作步骤、预期与实际结果
+    validations:
+      required: true
+  - type: dropdown
+    id: evidence
+    attributes:
+      label: 发生环境
+      options:
+        - 真机
+        - 完整固件模拟器
+        - ARM 测试适配器
+        - 主机构建或工具
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 删除个人信息后附上相关日志。

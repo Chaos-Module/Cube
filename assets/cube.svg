@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" role="img" aria-label="Cube">
+  <defs>
+    <linearGradient id="back" gradientUnits="userSpaceOnUse" x1="57" y1="21" x2="25" y2="60">
+      <stop stop-color="#AF60E4" />
+      <stop offset="1" stop-color="#EB607F" />
+    </linearGradient>
+    <linearGradient id="facet" gradientUnits="userSpaceOnUse" x1="75" y1="42" x2="62" y2="64">
+      <stop stop-color="#FFD263" />
+      <stop offset="1" stop-color="#FFAD4C" />
+    </linearGradient>
+    <linearGradient id="upper" gradientUnits="userSpaceOnUse" x1="72" y1="33" x2="54" y2="55">
+      <stop stop-color="#9266E9" />
+      <stop offset="1" stop-color="#BD59CE" />
+    </linearGradient>
+    <linearGradient id="front" gradientUnits="userSpaceOnUse" x1="25" y1="53" x2="63" y2="81">
+      <stop stop-color="#EB607F" />
+      <stop offset="1" stop-color="#FF945A" />
+    </linearGradient>
+    <linearGradient id="body" gradientUnits="userSpaceOnUse" x1="43" y1="23" x2="50" y2="82">
+      <stop stop-color="#AF60E4" />
+      <stop offset=".52" stop-color="#EB607F" />
+      <stop offset="1" stop-color="#FF945A" />
+    </linearGradient>
+    <clipPath id="symbol-clip" clipPathUnits="userSpaceOnUse">
+      <path d="M45.4 21.7C48.8 19.6794286 52.1 19.7392638 55.5 21.7L71.8 31.1C75.7 33.3490798 77.5 35.65 77.5 39.3V60C77.5 64.2 76.7 67.6117647 72.3 70.2L55.3 80.2C52.1 82.0823529 48.9 82.2390805 45.7 80.4L28.3 70.4C24 67.9287356 21.5 64.8 21.5 60.7V42C21.5 37.2 24.13 34.3404571 27.9 32.1Z M39.4 47.4411765L62.8 33.6C63.0407029 33.4576234 63.339084 33.4544974 63.582717 33.5917997C63.8263501 33.729102 63.9782102 33.9859669 63.9810783 34.2656109C63.9839465 34.5452549 63.8373869 34.8051805 63.5966213 34.947451L54.2 40.5C51.95 41.8295455 50.7 44.4 50.7 46.8V49.5C50.7 51.3 51.6 52.61435394684648 53 53.4L63.6 59.348463C64.4 59.7974036 64.1929559 60.7953494 63.4 61.22105Q63.15 61.3552632 62.9 61.5L53.4 67C50.7 68.5631579 47.9 68.6559322 45.2 67.1L39.3 63.7C37.0333333 62.3937853 35.9 60.6666667 35.9 58.6V53.5Q35.9 49.5114379 39.4 47.4411765Z" clip-rule="evenodd" />
+    </clipPath>
+    <filter id="color-blend" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation=".65" />
+    </filter>
+  </defs>
+  <circle cx="50" cy="50" r="49.5" fill="#FFF" />
+  <g clip-path="url(#symbol-clip)">
+    <rect x="0" y="0" width="100" height="100" fill="url(#body)" />
+    <g filter="url(#color-blend)">
+      <path fill="url(#back)" d="M21.5 60.7V42Q21.5 35.8 27.9 32.1L45.4 21.7Q50.4 18.8 55.5 21.7L71.8 31.1Q75.9 33.4 77.5 36.6C74.2 31.1 69.3 29.6 62.8 33.6L32.2 51.7Q23.4 56.8 21.5 60.7Z" id="back-surface" />
+      <path fill="url(#facet)" d="M77.5 37.2V60Q77.5 64.8 75.8 66.2L55.5 54.8Q54.5 54.3 55.1 52.9L72.4 42.9Q77.5 40 77.5 37.2Z" id="inner-facet" />
+      <path fill="url(#upper)" d="M54.2 40.5L63.5966213 34.947451C63.8373869 34.8051805 63.9839465 34.5452549 63.9810783 34.2656109C63.9782102 33.9859669 63.8263501 33.729102 63.582717 33.5917997C63.339084 33.4544974 63.0407029 33.4576234 62.8 33.6C69.3 29.6 74.2 31.1 77.5 36.6C77.6 37.2 77.58 37.9 77.5 38.6Q77.3 40.7 74.5 42.3L57.5 52.2Q54.9 53.8 55.5 54.8L53 53.4Q50.7 52.2 50.7 49.5V46.8Q50.7 43.2 54.2 40.5Z" id="upper-fold" />
+      <path fill="url(#front)" d="M39.4 47.44117647Q35.9 49.51143791 35.9 53.5V58.6Q35.9 61.7 39.3 63.7L45.2 67.1Q49.3 69.4 53.4 67L62.9 61.5Q68.2 58.4 73.5 61.4Q77.7 63.8 76.2 66.8Q75.5 68.3 72.3 70.2L55.3 80.2Q50.5 83 45.7 80.4L28.3 70.4C24 67.9 21.5 64.8 21.5 60.7Q23.4 56.8 32.2 51.7Z" id="front-surface" />
+    </g>
+  </g>
+</svg>

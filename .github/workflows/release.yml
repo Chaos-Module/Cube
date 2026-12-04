@@ -1,0 +1,34 @@
+name: Cube release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          components: rustfmt
+          targets: thumbv8m.main-none-eabi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install -r requirements-dev.txt
+      - name: Retrieve exact firmware input
+        env:
+          FIRMWARE_URL: https://github.com/hrk666666/firmware-archives-public/releases/download/firmware-miwear.watch.p67cn-v3.101.043-c07896c1/miwear.watch.p67cn_v3.101.043_full_a4ce8564.bin
+        run: curl --fail --location --retry 3 --silent --show-error --output "$RUNNER_TEMP/firmware.bin" "$FIRMWARE_URL"
+      - name: Build
+        run: python3 tools/build.py --firmware "$RUNNER_TEMP/firmware.bin" --zig "$(python3 -c 'import pathlib,ziglang;print(pathlib.Path(ziglang.__file__).parent / "zig")')"
+      - name: Verify source, packages, installer and ARM artifacts
+        run: python3 tools/verify.py --firmware "$RUNNER_TEMP/firmware.bin"
+      - run: python3 tools/source_archive.py dist/cube-source.zip
+      - name: Create reviewable draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --title "Cube $GITHUB_REF_NAME" --notes "" dist/cube-source.zip dist/band10pro-3.101.043/*.bin dist/band10pro-3.101.043/*.ko dist/band10pro-3.101.043/*.json dist/band10pro-3.101.043/SHA256SUMS dist/band10pro-3.101.043/plugins/*.cube

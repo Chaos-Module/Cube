@@ -1,0 +1,10 @@
+/target/
+/dist/
+/work/
+*.part
+__pycache__/
+*.pyc
+.env
+/fwbins/
+/firmware/
+/.ruff_cache/

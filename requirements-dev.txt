@@ -1,0 +1,6 @@
+unicorn==2.1.3
+lupa==2.6
+ziglang==0.13.0
+ruff==0.11.13
+resvg_py==0.5.0
+Pillow==11.3.0

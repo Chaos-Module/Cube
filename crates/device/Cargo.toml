@@ -1,0 +1,13 @@
+[package]
+name = "cube-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+cube-core.workspace = true
+cube-sdk.workspace = true
+sha2.workspace = true

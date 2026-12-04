@@ -1,0 +1,23 @@
+name: 功能提议
+description: 提议新的独立功能包或平台能力
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 功能用途与操作流程
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 改动范围
+      options:
+        - 独立功能包
+        - 公共 UI 或 SDK
+        - 固件适配
+        - 加载或生命周期
+        - 后续连接与传输
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 参考与验证资料
