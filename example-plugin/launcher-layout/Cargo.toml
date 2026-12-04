@@ -1,0 +1,21 @@
+[package]
+name = "launcher-layout"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+description = "Honeycomb and RW launcher layouts for Cube / Band 10 Pro 3.101.043"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+cube-sdk = { path = "vendor/cube-sdk" }
+
+[profile.release]
+panic = "abort"
+opt-level = "z"
+lto = true
+codegen-units = 1
+
+[workspace]
