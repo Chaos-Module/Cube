@@ -13,14 +13,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("id")
     parser.add_argument("--name", required=True)
+    parser.add_argument("--host", choices=("cube", "chaos"), default="cube")
+    parser.add_argument("--output", type=Path, help="directory to create instead of plugins/ID")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", args.id):
         parser.error("id must be 1-31 lowercase ASCII letters, digits, _ or -")
     if not args.name or len(args.name.encode()) >= 64 or any(ord(c) < 32 for c in args.name):
         parser.error("name must fit a 64-byte UTF-8 field")
-    directory = ROOT / "plugins" / args.id
+    directory = args.output or ROOT / "plugins" / args.id
     if directory.exists():
         parser.error("plugin directory already exists")
+    if args.host == "chaos":
+        if "-" in args.id:
+            parser.error("Chaos module IDs use underscores instead of hyphens")
+        from chaos_authoring import new_source
+        new_source(directory, args.id, args.name)
+        print(directory)
+        return
     manifest = {
         "schema": 1,
         "id": args.id,

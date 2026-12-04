@@ -1,5 +1,18 @@
 # Cube 功能包开发指南
 
+## 为 Chaos Core 创建模块
+
+Cube 的脚手架可以创建面向 Chaos Core 的 C 模块。这个目标使用 Chaos 的公开 C ABI，编译阶段不需要原厂固件文件。准备带 `sdk/include/chaos_module.h` 的 Chaos Core 源码、Python 3.11+、LLVM Clang 和 LLD，然后从 Cube 仓库运行：
+
+```sh
+python3 tools/new_plugin.py hello_from_cube --host chaos --name "从 Cube 开发" --output ./build/hello_from_cube
+python3 tools/chaos_authoring.py ./build/hello_from_cube --core ../Chaos-Module-Core --output ./build/chaos-arm
+```
+
+修改生成的 `main.c` 和 `chaos.json`，再次运行构建即可。Chaos 的 ID 使用下划线。当前目标为 `p67-3.101.043`，输出通过 Chaos 校验器的 ARM `.elf`，用于实验 SDK 和原厂加载器验证。Chaos 的签名打包、同步器投递和实机安装仍在开发中。
+
+下面各节说明 Cube 运行时的功能包和 `.cube` 投递方式。两种目标可以共用 Cube 的开发工具，构建时选择各自的宿主 ABI。
+
 本文件是仓库唯一维护的插件开发文档；后续直接更新本文件，不按主程序版本另建开发文档。所有命令均以标准 GitHub 仓库根目录为工作目录。
 
 适用基线：Cube 1.0.0，小米手环 10 Pro，固件 3.101.043。
