@@ -1,4 +1,4 @@
-use crate::{firmware as fw, ui};
+use crate::{firmware as fw, storage, ui};
 use core::{mem, ptr};
 use cube_core::{archive, archive::NAMES, cstr, manifest::Manifest, Error, ReadAt, MAX_PLUGINS};
 use cube_sdk::{HostV1, PluginV1, DESCRIPTOR_MAGIC};
@@ -212,11 +212,14 @@ unsafe fn load_catalog() {
         let Ok(mut file) = fw::File::open(&path) else {
             continue;
         };
-        let mut data = [0; 256];
-        if file.length != 256 || file.read_at(0, &mut data).is_err() {
+        let mut data = [0; cube_core::manifest::RESOURCE_MANIFEST_SIZE];
+        let length = file.length as usize;
+        if ![cube_core::manifest::MANIFEST_SIZE, data.len()].contains(&length)
+            || file.read_at(0, &mut data[..length]).is_err()
+        {
             continue;
         }
-        let Ok(manifest) = Manifest::parse(&data) else {
+        let Ok(manifest) = Manifest::parse(&data[..length]) else {
             continue;
         };
         if cstr(&manifest.id) != id {
@@ -238,6 +241,10 @@ unsafe fn load_catalog() {
     fw::closedir(dir);
 }
 unsafe fn clean_stage(root: &[u8]) {
+    let mut resources = [0; 256];
+    if join(&mut resources, cstr(root), b"/resources", b"") {
+        let _ = storage::remove_tree(&resources);
+    }
     for name in NAMES.into_iter().chain([b"disabled".as_slice(), b"trial"]) {
         let mut file = [0u8; 160];
         let mut suffix = [0; 40];
@@ -249,6 +256,17 @@ unsafe fn clean_stage(root: &[u8]) {
     }
     fw::remove(root.as_ptr());
 }
+unsafe fn retire_install(id: &[u8], dest: &[u8]) -> Result<[u8; 160], Error> {
+    // Move an uncommitted generation out of the catalog before deleting any
+    // files. A failed cleanup must never erase trial and expose a partial dir.
+    let mut stage = [0; 160];
+    join(&mut stage, b"/data/cube/modules/.pending-", id, b"");
+    clean_stage(&stage);
+    if exists_dir(dest) && fw::rename(dest.as_ptr(), stage.as_ptr()) != 0 {
+        return Err(Error::Io);
+    }
+    Ok(stage)
+}
 unsafe fn import(path: &[u8]) -> Result<Manifest, Error> {
     let mut input = fw::File::open(path)?;
     let package = archive::inspect(&mut input)?;
@@ -259,6 +277,9 @@ unsafe fn import(path: &[u8]) -> Result<Manifest, Error> {
     if let Some(index) = existing {
         if SLOTS[index].removed {
             return Err(Error::Exists);
+        }
+        if SLOTS[index].blocked {
+            return Err(Error::Busy);
         }
         if SLOTS[index].manifest == package.manifest {
             return Ok(package.manifest);
@@ -279,6 +300,9 @@ unsafe fn import(path: &[u8]) -> Result<Manifest, Error> {
     if existing.is_none() && exists_dir(&dest) {
         return Err(Error::Exists);
     }
+    // A prior successful generation may have left only cleanup work. Finish
+    // that before creating a new resource journal for this id.
+    storage::commit(id)?;
     let mut stage = [0; 160];
     join(&mut stage, b"/data/cube/modules/.pending-", id, b"");
     clean_stage(&stage);
@@ -322,11 +346,32 @@ unsafe fn import(path: &[u8]) -> Result<Manifest, Error> {
                 return Err(Error::Io);
             }
         }
+        storage::extract(&mut input, package.resources, &stage)?;
         if let Some(index) = existing {
             update(index, package.manifest, &stage, &dest)
-        } else if fw::rename(stage.as_ptr(), dest.as_ptr()) != 0 {
-            Err(Error::Io)
         } else {
+            marker(&stage, b"trial")?;
+            if fw::rename(stage.as_ptr(), dest.as_ptr()) != 0 {
+                return Err(Error::Io);
+            }
+            let trial = storage::begin(id, &dest).and_then(|()| {
+                if fw::remove(module_path(id, b"trial").as_ptr()) == 0 {
+                    Ok(())
+                } else {
+                    Err(Error::Io)
+                }
+            });
+            if let Err(error) = trial {
+                if storage::rollback(id).is_ok() {
+                    if let Ok(retired) = retire_install(id, &dest) {
+                        clean_stage(&retired);
+                    }
+                }
+                return Err(error);
+            }
+            if let Err(e) = storage::commit(id) {
+                LAST_ERROR = e as i32;
+            }
             Ok(())
         }
     })();
@@ -483,6 +528,7 @@ pub unsafe fn activate(index: usize) -> Result<(), Error> {
     if SLOTS[index].active {
         return Ok(());
     }
+    storage::ensure(cstr(&SLOTS[index].manifest.id))?;
     load_image(index)?;
     let api = HOSTS[SLOTS[index].resident].words.as_ptr() as *const HostV1;
     if ((*SLOTS[index].descriptor).activate.unwrap())(api) != 0 {
@@ -524,7 +570,7 @@ unsafe fn backup_path(id: &[u8]) -> [u8; 160] {
 unsafe fn recover_updates() {
     // The trial marker is the commit record. An interrupted trial restores the
     // previous files before any constructor executes after a reboot.
-    let dir = fw::opendir(MODULE_ROOT.as_ptr());
+    let mut dir = fw::opendir(MODULE_ROOT.as_ptr());
     if dir == 0 {
         return;
     }
@@ -540,20 +586,98 @@ unsafe fn recover_updates() {
         if !cube_core::valid_id(id) {
             continue;
         }
+        let mut identity = [0; 32];
+        identity[..id.len()].copy_from_slice(id);
+        let id = &identity[..id.len()];
         let previous = backup_path(id);
         let mut dest = [0; 160];
         join(&mut dest, cstr(MODULE_ROOT), id, b"");
         let trial = module_path(id, b"trial");
-        if !exists_dir(&dest) || fw::File::open(&trial).is_ok() {
-            clean_stage(&dest);
+        let had_dest = exists_dir(&dest);
+        let mut changed = false;
+        if !had_dest || fw::File::open(&trial).is_ok() {
+            if storage::rollback(id).is_err() {
+                LAST_ERROR = Error::Io as i32;
+                continue;
+            }
+            let Ok(retired) = retire_install(id, &dest) else {
+                LAST_ERROR = Error::Io as i32;
+                continue;
+            };
+            changed = had_dest;
             if fw::rename(previous.as_ptr(), dest.as_ptr()) != 0 {
                 LAST_ERROR = Error::Io as i32;
+            } else {
+                changed = true;
+                clean_stage(&retired);
             }
         } else {
-            clean_stage(&previous);
+            if storage::commit(id).is_ok() {
+                clean_stage(&previous);
+                changed = !exists_dir(&previous);
+            } else {
+                LAST_ERROR = Error::Io as i32;
+            }
+        }
+        if changed {
+            // Renaming/removing an entry can invalidate a real filesystem's
+            // cursor. Restart only after progress, so I/O failures cannot spin.
+            fw::closedir(dir);
+            dir = fw::opendir(MODULE_ROOT.as_ptr());
+            if dir == 0 {
+                break;
+            }
         }
     }
-    fw::closedir(dir);
+    if dir != 0 {
+        fw::closedir(dir);
+    }
+    // Initial installs also carry a trial marker, but have no previous module
+    // directory. Remove interrupted installs before cataloging any code.
+    let mut dir = fw::opendir(MODULE_ROOT.as_ptr());
+    if dir == 0 {
+        return;
+    }
+    loop {
+        let entry = fw::readdir(dir);
+        if entry == 0 {
+            break;
+        }
+        let id = bounded_name((entry + 1) as *const u8, 32);
+        if !cube_core::valid_id(id) {
+            continue;
+        }
+        let mut identity = [0; 32];
+        identity[..id.len()].copy_from_slice(id);
+        let id = &identity[..id.len()];
+        if fw::File::open(&module_path(id, b"trial")).is_ok() {
+            // A failed previous-generation recovery must keep both copies.
+            if exists_dir(&backup_path(id)) {
+                continue;
+            }
+            if storage::rollback(id).is_ok() {
+                let mut dest = [0; 160];
+                join(&mut dest, cstr(MODULE_ROOT), id, b"");
+                if let Ok(retired) = retire_install(id, &dest) {
+                    clean_stage(&retired);
+                    fw::closedir(dir);
+                    dir = fw::opendir(MODULE_ROOT.as_ptr());
+                    if dir == 0 {
+                        break;
+                    }
+                } else {
+                    LAST_ERROR = Error::Io as i32;
+                }
+            } else {
+                LAST_ERROR = Error::Io as i32;
+            }
+        } else if storage::commit(id).is_err() {
+            LAST_ERROR = Error::Io as i32;
+        }
+    }
+    if dir != 0 {
+        fw::closedir(dir);
+    }
 }
 unsafe fn update(index: usize, manifest: Manifest, stage: &[u8], dest: &[u8]) -> Result<(), Error> {
     let old = SLOTS[index];
@@ -571,14 +695,15 @@ unsafe fn update(index: usize, manifest: Manifest, stage: &[u8], dest: &[u8]) ->
     ui::retire_owner(index as u32);
     let moved_old = fw::rename(dest.as_ptr(), previous.as_ptr()) == 0;
     if !moved_old || fw::rename(stage.as_ptr(), dest.as_ptr()) != 0 {
-        if moved_old {
-            fw::rename(previous.as_ptr(), dest.as_ptr());
-        }
+        let restored = !moved_old || fw::rename(previous.as_ptr(), dest.as_ptr()) == 0;
         SLOTS[index] = Slot {
             active: false,
+            blocked: !restored,
             ..old
         };
-        if old.active {
+        if !restored {
+            SLOTS[index].error = Error::Busy as i32;
+        } else if old.active {
             if let Err(e) = activate(index) {
                 SLOTS[index].error = e as i32;
             }
@@ -592,7 +717,9 @@ unsafe fn update(index: usize, manifest: Manifest, stage: &[u8], dest: &[u8]) ->
     };
     // Disabled packages are still linked/registered now, so ABI or constructor
     // failure rolls back immediately rather than failing at next enable.
-    let trial = load_image(index).and_then(|()| if old.enabled { activate(index) } else { Ok(()) });
+    let trial = storage::begin(cstr(&manifest.id), dest)
+        .and_then(|()| load_image(index))
+        .and_then(|()| if old.enabled { activate(index) } else { Ok(()) });
     let marker_path = module_path(cstr(&manifest.id), b"trial");
     let result = trial.and_then(|()| {
         if fw::remove(marker_path.as_ptr()) == 0 {
@@ -606,8 +733,17 @@ unsafe fn update(index: usize, manifest: Manifest, stage: &[u8], dest: &[u8]) ->
         // for rollback and must release every native callback/subscription.
         let candidate = SLOTS[index].descriptor;
         let cleanup = candidate.is_null() || ((*candidate).deactivate.unwrap())() == 0;
-        clean_stage(dest);
-        let restored = fw::rename(previous.as_ptr(), dest.as_ptr()) == 0;
+        let restored = if storage::rollback(cstr(&manifest.id)).is_ok() {
+            match retire_install(cstr(&manifest.id), dest) {
+                Ok(retired) if fw::rename(previous.as_ptr(), dest.as_ptr()) == 0 => {
+                    clean_stage(&retired);
+                    true
+                }
+                _ => false,
+            }
+        } else {
+            false
+        };
         SLOTS[index] = Slot {
             active: false,
             ..old
@@ -623,7 +759,11 @@ unsafe fn update(index: usize, manifest: Manifest, stage: &[u8], dest: &[u8]) ->
         ui::invalidate_all();
         return Err(error);
     }
-    clean_stage(&previous);
+    if let Err(e) = storage::commit(cstr(&manifest.id)) {
+        LAST_ERROR = e as i32;
+    } else {
+        clean_stage(&previous);
+    }
     ui::invalidate_all();
     Ok(())
 }

@@ -29,7 +29,17 @@ fn metadata_binds_firmware_and_abi() {
 }
 #[test]
 fn metadata_prevents_directory_escape() {
-    for id in [b"../demo".as_slice(), b"a/b", b"a.b", b"Demo", b"a\\b", b""] {
+    for id in [
+        b"../demo".as_slice(),
+        b"a/b",
+        b"a.b",
+        b"Demo",
+        b"a\\b",
+        b"",
+        b"modules",
+        b"plugin",
+        b"archive",
+    ] {
         assert!(!valid_id(id));
     }
     assert!(valid_id(b"display-brightness"));

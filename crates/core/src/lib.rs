@@ -74,6 +74,7 @@ pub fn crc32(mut state: u32, bytes: &[u8]) -> u32 {
 pub fn valid_id(id: &[u8]) -> bool {
     !id.is_empty()
         && id.len() <= 31
+        && ![b"modules".as_slice(), b"plugin", b"archive"].contains(&id)
         && id[0].is_ascii_lowercase()
         && id
             .iter()

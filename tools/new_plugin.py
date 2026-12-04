@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 from pathlib import Path
+from package import RESERVED_IDS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,8 +15,10 @@ def main():
     parser.add_argument("id")
     parser.add_argument("--name", required=True)
     args = parser.parse_args()
-    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", args.id):
-        parser.error("id must be 1-31 lowercase ASCII letters, digits, _ or -")
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", args.id) or args.id in RESERVED_IDS:
+        parser.error(
+            "id must be 1-31 lowercase ASCII letters, digits, _ or -; modules/plugin/archive are reserved"
+        )
     if not args.name or len(args.name.encode()) >= 64 or any(ord(c) < 32 for c in args.name):
         parser.error("name must fit a 64-byte UTF-8 field")
     directory = ROOT / "plugins" / args.id

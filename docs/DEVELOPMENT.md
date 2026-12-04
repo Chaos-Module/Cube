@@ -38,9 +38,11 @@ plugins/my-feature/
   main.c
 ```
 
+可在功能包工程根目录（如 `plugins/my-feature/`）添加统一命名的 `resources/`，其中的普通文件和子目录会自动装入 `.cube`；空文件和空目录也会保留。不需要在 JSON 中声明资源清单。`settings/` 是设备运行时目录，不随包分发。
+
 目录中根层的所有 `.c` 文件都会参与构建。`sdk/c/entry_043.c` 由工具自动加入，负责模块构造与注册，不需要复制或再实现一个 `module_main`。
 
-`id` 必须匹配 `[a-z][a-z0-9_-]{0,30}`，与 C 描述符中的 `id` 完全一致。显示名称使用 UTF-8，最多 63 字节。插件 id 不要使用显示名称、中文或文件路径。
+`id` 必须匹配 `[a-z][a-z0-9_-]{0,30}`，与 C 描述符中的 `id` 完全一致；`modules`、`plugin`、`archive` 是平台保留名，不能作为包 id。设备路径中的“包名”始终指这个 id，不使用可含中文的显示名称。显示名称使用 UTF-8，最多 63 字节。插件 id 不要使用显示名称、中文或文件路径。
 
 ### 当前元数据
 
@@ -278,9 +280,9 @@ python3 tools/verify.py --firmware "$FIRMWARE"
 
 目录内放置 `icon.bin` 可覆盖默认功能图标。图标必须为 90×90、stride=360 的设备 BGRA 图标，圆外透明；不能直接把 PNG/SVG 改名为 `icon.bin`。
 
-`.cube` 包只允许根目录的 `manifest.cbm`、`icon.bin`、`module.ko`，以及可选 `manifest.json`。不要自行加入其它图片、文档、目录或 ZIP 压缩选项；当前规范不提供任意资源文件清单。
+`.cube` 根目录保留 `manifest.cbm`、`icon.bin`、`module.ko` 和可选 `manifest.json`；其它随包文件统一放在 `resources/` 及其子目录。其它顶层目录、符号链接和特殊文件会被拒绝，不能把 `settings/` 装进包内。资源必须使用相对 UTF-8 路径，不得包含空段、`.`、`..`、反斜杠、冒号、空白或控制字符；名称（含 `resources/`）最多 128 字节，其后最多 8 个路径段。
 
-单包最多 4 MiB，单模块最多 1 MiB；模块为软浮点 ARM ELF32 ET_REL，不能留下未解析外部符号。包容器、CRC、SHA-256、固件目标和 ELF 均由构建/校验工具检查。
+整个 `.cube` 文件最多 4 MiB（4,194,304 字节，包含 ZIP 头、文件名、元数据、图标、模块和资源）。模块不再单独限制为 1 MiB，可使用总包上限内的剩余空间；它不能独占完整 4 MiB，因为其它文件和容器也占空间。模块为软浮点 ARM ELF32 ET_REL，不能留下未解析外部符号。包容器、CRC、SHA-256、固件目标和 ELF 均由构建/校验工具检查。
 
 ## 9. 安装、运行与调试
 
@@ -309,7 +311,22 @@ python3 tools/verify.py --firmware "$FIRMWARE"
 
 构造函数仅注册描述符。后台业务在 activate 中建立，并在 deactivate 返回 0 前全部停止；停用失败时返回非零，不能假装已清理。
 
-公共 SDK 没有通用设置存储 API。需要持久化时，由模块自行创建并维护独立业务目录，例如 `/data/cube/my-feature/`；不要把业务设置放进 `modules/<id>/`，该部署目录会被更新或删除。
+存储位置统一按 `manifest.id` 划分，平台安装和启用时会确保业务根目录及 `settings/` 存在：
+
+```text
+/data/cube/my-feature/
+  resources/       # 包内 resources/ 原样部署；没有随包资源时可不存在
+    images/...
+  settings/        # 长久设置，由模块自行读写，如 settings/config.json
+```
+
+C SDK 提供 `CUBE_DATA_ROOT`、`CUBE_RESOURCES_DIR`、`CUBE_SETTINGS_DIR`；Rust 提供相同含义的 `DATA_ROOT`、`RESOURCES_DIR`、`SETTINGS_DIR`，原生 ABI 不变。例如 C 中可使用 `CUBE_DATA_ROOT "my-feature/" CUBE_SETTINGS_DIR "/config.json"`。
+
+热更新会整目录替换 `resources/`，新版不再携带的旧资源随之移除；加载或激活失败时恢复原模块和原资源。中断后的恢复也按模块的 trial 提交标记处理。资源名称和内容的 SHA-256 参与版本身份比较，同一 `version_code` 修改资源也会被拒绝。
+
+`settings/` 不参与解包、资源替换和回滚。更新、停用和删除功能都保留独立业务目录；重新安装时资源由新包替换，设置继续保留。模块应将随包资源视为只读，将需要长久保存的配置写到自己的 `settings/`，采用临时文件、fsync、rename 保存；失败激活期间自己的设置修改也由模块负责。不要把业务设置放进 `modules/<id>/` 或 `resources/`。
+
+公共 SDK 没有通用文件读写 API，模块仍自行维护业务文件，路径约定不会构成原生权限沙箱。桌面离线导入 `cubectl import PACKAGE DIRECTORY` 中的 DIRECTORY 为 Cube 数据根目录：代码写入 `DIRECTORY/modules/<id>/`，资源写入 `DIRECTORY/<id>/resources/`，已有 `DIRECTORY/<id>/settings/` 保留。
 
 当前模块拥有完整原生权限，不是权限沙箱。示例仅使用公共 SDK；如需额外固件接口，应独立核对当前精确 AP 的入口地址与调用 ABI，不能拿其它设备或版本的地址替用。
 
@@ -334,18 +351,19 @@ python3 tools/verify.py --firmware "$FIRMWARE"
 
 ### .cube 容器
 
-功能包扩展名为 .cube，设备只扫描 /data/cube/plugin/ 下的 .cube 文件。底层使用 ZIP_STORED，单磁盘，无加密、数据描述符、ZIP64、extra 或注释。只接受三个必需文件及一个可选的可读元数据文件；均在根目录，不接受目录、重复项或其它文件名。
+功能包扩展名为 .cube，设备只扫描 /data/cube/plugin/ 下的 .cube 文件。底层使用 ZIP_STORED，单磁盘，无加密、数据描述符、ZIP64、extra 或注释。根目录接受三个必需文件及一个可选的可读元数据文件，额外资源仅接受统一的 `resources/` 树。拒绝重复项、文件/目录冲突、越界路径和符号链接。
 
 本文只定义当前 SDK 的 CBM1 / CBA1 / CBR1 / CBH1 / CBS1 / CBK1 规范。开发与发布统一使用当前 SDK 构建。制作文档和源码仍使用 .zip。
 
 | 文件 | 作用 |
 |---|---|
-| manifest.cbm | 256 字节 CBM1，设备的权威元数据 |
+| manifest.cbm | 无资源时 256 字节；含资源时 288 字节 CBM1，设备的权威元数据 |
 | icon.bin | 90×90 圆形 ARGB8888 图标 |
 | module.ko | 软浮点 ARM ELF32 ET_REL 原生代码 |
-| manifest.json | 可选，可读开发资料；设备不以它覆盖二进制元数据 |
+| manifest.json | 可选，最多 4096 字节，可读开发资料；设备不以它覆盖二进制元数据 |
+| resources/ | 可选，普通资源文件及目录，安装到 /data/cube/<id>/resources/ |
 
-打包工具生成固定顺序和时间戳。ZIP CRC 检查每项数据；CBM1 另持有模块和图标 SHA-256。功能包不要求数字签名。
+打包工具生成固定顺序和时间戳。根文件在前，资源条目在后；资源名去掉末尾目录斜杠后按 `/` 分段，以各段 UTF-8 字节逐段排序，目录和后代连续排列。ZIP CRC 检查每项数据；CBM1 另持有模块、图标和资源树的 SHA-256。旧的 256 字节无资源包仍可导入。功能包不要求数字签名。
 
 ### CBM1 布局
 
@@ -365,6 +383,9 @@ python3 tools/verify.py --firmware "$FIRMWARE"
 | 160 | 32 | 精确目标 band10pro-3.101.043 |
 | 192 | 32 | module.ko SHA-256 |
 | 224 | 32 | icon.bin SHA-256 |
+| 256 | 32 | 含资源包追加 resources SHA-256；无资源包不含此字段 |
+
+资源摘要按 ZIP 中的资源顺序，对每项连续输入 `u16 名称字节数 + UTF-8 名称（目录保留末尾 /）+ u32 内容字节数 + 内容`，再计算 SHA-256，整数均为小端。空目录和空文件也参与摘要；至少一个资源条目时必须有该扩展字段。该字段扩展 CBM1 元数据，不改变 CBA1 原生回调布局。
 
 图标头为 19 10 00 00、u16 width=90、u16 height=90、u32 stride=360，再跟逐像素 BGRA。圆心为 (44.5,44.5)，圆外像素透明。设备同时核对尺寸、格式、长度、SHA 和圆外 alpha。
 

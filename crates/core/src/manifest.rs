@@ -1,5 +1,6 @@
 use crate::{cstr, u16le, u32le, valid_id, Error, AP_SHA256, TARGET};
 pub const MANIFEST_SIZE: usize = 256;
+pub const RESOURCE_MANIFEST_SIZE: usize = 288;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Manifest {
@@ -9,6 +10,7 @@ pub struct Manifest {
     pub version_code: u32,
     pub module_sha256: [u8; 32],
     pub icon_sha256: [u8; 32],
+    pub resources_sha256: [u8; 32],
 }
 impl Manifest {
     pub const EMPTY: Self = Self {
@@ -18,9 +20,13 @@ impl Manifest {
         version_code: 0,
         module_sha256: [0; 32],
         icon_sha256: [0; 32],
+        resources_sha256: [0; 32],
     };
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() != MANIFEST_SIZE || &bytes[..4] != b"CBM1" || u16le(bytes, 4) != 1 {
+        if ![MANIFEST_SIZE, RESOURCE_MANIFEST_SIZE].contains(&bytes.len())
+            || &bytes[..4] != b"CBM1"
+            || u16le(bytes, 4) != 1
+        {
             return Err(Error::Manifest);
         }
         if u16le(bytes, 6) != 1 {
@@ -53,6 +59,9 @@ impl Manifest {
         result.version_code = u32le(bytes, 8);
         result.module_sha256.copy_from_slice(&bytes[192..224]);
         result.icon_sha256.copy_from_slice(&bytes[224..256]);
+        if bytes.len() == RESOURCE_MANIFEST_SIZE {
+            result.resources_sha256.copy_from_slice(&bytes[256..288]);
+        }
         Ok(result)
     }
 }

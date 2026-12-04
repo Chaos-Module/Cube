@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <stddef.h>
 #define CUBE_ABI_V1 1u
+#define CUBE_DATA_ROOT "/data/cube/"
+#define CUBE_RESOURCES_DIR "resources"
+#define CUBE_SETTINGS_DIR "settings"
 #define CUBE_DESCRIPTOR_MAGIC UINT32_C(0x31414243) /* CBA1 */
 #define CUBE_ROW_INFO 1u
 #define CUBE_ROW_LINK 2u

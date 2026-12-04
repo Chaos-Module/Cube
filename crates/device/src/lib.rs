@@ -5,6 +5,7 @@ mod firmware;
 mod ipc;
 mod keyboard;
 mod plugins;
+mod storage;
 mod ui;
 
 #[no_mangle]

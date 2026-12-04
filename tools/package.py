@@ -9,9 +9,11 @@ from pathlib import Path
 
 TARGET = "band10pro-3.101.043"
 AP_SHA256 = "519307675665e4866d722a8119a98589c397b614ac3294cb87bfc86de45756ec"
+MAX_PACKAGE = 4 * 1024 * 1024
+RESERVED_IDS = {"modules", "plugin", "archive"}
 
 
-def metadata(source, module, icon):
+def metadata(source, module, icon, resources=()):
     required = {
         "schema",
         "id",
@@ -26,7 +28,7 @@ def metadata(source, module, icon):
     }
     if set(source) != required:
         raise ValueError("manifest fields differ from schema 1")
-    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", source["id"]):
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", source["id"]) or source["id"] in RESERVED_IDS:
         raise ValueError("invalid plugin id")
     if (
         source["schema"] != 1
@@ -57,27 +59,81 @@ def metadata(source, module, icon):
         result[offset : offset + len(value)] = value
     result[192:224] = hashlib.sha256(module).digest()
     result[224:256] = hashlib.sha256(icon).digest()
+    if resources:
+        digest = hashlib.sha256()
+        for name, data in resources:
+            name = name.encode("utf-8")
+            digest.update(struct.pack("<H", len(name)))
+            digest.update(name)
+            digest.update(struct.pack("<I", len(data)))
+            digest.update(data)
+        result.extend(digest.digest())
     return bytes(result)
 
 
+def resource_entries(directory):
+    """Collect only the conventional resources/ tree, including empty dirs."""
+    root = Path(directory) / "resources"
+    if root.is_symlink():
+        raise ValueError("resource symlinks are unsupported")
+    if not root.exists():
+        return []
+    if not root.is_dir():
+        raise ValueError("resources must be a directory")
+    paths = [root, *root.rglob("*")]
+    entries = []
+    size = 22
+    for item in paths:
+        if item.is_symlink() or not (item.is_file() or item.is_dir()):
+            raise ValueError("resource symlinks and special files are unsupported")
+        relative = item.relative_to(root.parent).as_posix()
+        name = relative + ("/" if item.is_dir() else "")
+        if (
+            len(name.encode("utf-8")) > 128
+            or len(relative.split("/")) > 9
+            or any(
+                part in {"", ".", ".."}
+                or any(
+                    c.isspace() or c in "\\:" or ord(c) < 32 or 127 <= ord(c) < 160 for c in part
+                )
+                for part in relative.split("/")
+            )
+        ):
+            raise ValueError("unsafe or overlong resource path")
+        size += 76 + 2 * len(name.encode("utf-8")) + (0 if item.is_dir() else item.stat().st_size)
+        if size > MAX_PACKAGE:
+            raise ValueError("package exceeds 4 MiB")
+        entries.append((name, b"" if item.is_dir() else item.read_bytes()))
+    entries.sort(key=lambda entry: tuple(entry[0].rstrip("/").encode().split(b"/")))
+    return entries
+
+
 def write(path, entries):
+    # Account for both ZIP headers and names, not just the unpacked payload.
+    if (
+        len(entries) > 65535
+        or 22 + sum(76 + 2 * len(name.encode("utf-8")) + len(data) for name, data in entries)
+        > MAX_PACKAGE
+    ):
+        raise ValueError("package exceeds 4 MiB including ZIP overhead")
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED, allowZip64=False) as archive:
         for name, data in entries:
             info = zipfile.ZipInfo(name, date_time=(2025, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_STORED
             info.create_system = 3
-            info.external_attr = 0o100644 << 16
+            info.external_attr = (0o40755 << 16 | 0x10) if name.endswith("/") else 0o100644 << 16
             archive.writestr(info, data)
 
 
 def build(manifest_path, module_path, icon, path):
     source = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     module = Path(module_path).read_bytes()
+    resources = resource_entries(Path(manifest_path).parent)
     entries = [
-        ("manifest.cbm", metadata(source, module, icon)),
+        ("manifest.cbm", metadata(source, module, icon, resources)),
         ("icon.bin", icon),
         ("module.ko", module),
         ("manifest.json", (json.dumps(source, ensure_ascii=False, indent=2) + "\n").encode()),
     ]
-    write(path, entries)
+    write(path, entries + resources)
     return source

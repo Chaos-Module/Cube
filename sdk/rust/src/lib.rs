@@ -1,6 +1,9 @@
 #![no_std]
 
 pub const ABI_V1: u32 = 1;
+pub const DATA_ROOT: &str = "/data/cube/";
+pub const RESOURCES_DIR: &str = "resources";
+pub const SETTINGS_DIR: &str = "settings";
 pub const DESCRIPTOR_MAGIC: u32 = u32::from_le_bytes(*b"CBA1");
 pub const ROW_INFO: u32 = 1;
 pub const ROW_LINK: u32 = 2;
