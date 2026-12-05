@@ -3,7 +3,7 @@
 
 import argparse
 import json
-from buildlib.targets import list_targets, load_target
+from buildlib.targets import list_targets, load_target, matrix_for
 
 
 def main():
@@ -24,20 +24,7 @@ def main():
     elif args.list:
         targets = list_targets()
         if args.json:
-            print(
-                json.dumps(
-                    {
-                        "include": [
-                            {
-                                "target": t.id,
-                                "firmware_url": t.data["firmware"]["url"],
-                                "rust_target": t.data["build"]["rust_target"],
-                            }
-                            for t in targets
-                        ]
-                    }
-                )
-            )
+            print(json.dumps(matrix_for(targets)))
         else:
             print("\n".join(t.id for t in targets))
     else:

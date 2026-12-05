@@ -11,13 +11,16 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.targets.outputs.matrix }}
+      has_targets: ${{ steps.targets.outputs.has_targets }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - id: targets
-        run: echo "matrix=$(python3 tools/targets.py --list --json)" >> "$GITHUB_OUTPUT"
+        run: python3 tools/ci_targets.py
   common:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -34,6 +37,7 @@ jobs:
       - run: python3 tools/verify.py --common-only
   verify:
     needs: [targets, common]
+    if: needs.targets.outputs.has_targets == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}

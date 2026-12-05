@@ -71,7 +71,32 @@ Python 的安装器产物检查与 ARM 检查依赖已构建的主程序和注�
 
 ## GitHub 工作流
 
-仓库只保留 `Cube CI`：推送到 `main`、创建或更新 PR，以及手动运行时，执行主平台构建与检查，归档对应源码和产物，并按注册表生成目标矩阵；共用检查运行一次，目标任务执行构建、安装器和 ARM 检查，并上传名为 `cube-<target-id>` 的 Actions artifact。`plugins/` 中存在 C 示例时随构建打包，不执行功能包测试；`plugins/launcher-layout/targets/band10pro-3.101.043/` 中的独立 Rust 示例单独构建。固件只在 runner 的临时目录下载。
+仓库只保留 `Cube CI`：推送到 `main`、创建或更新 PR，以及手动运行时触发。`common` 共用检查始终运行一次；`targets` 通过 `tools/ci_targets.py` 比较 Git 改动，结合当前注册表与合并后的目标配置生成矩阵。`verify` 只为入选目标构建主程序、运行安装器和 ARM 检查，并上传名为 `cube-<target-id>` 的 Actions artifact。没有目标受影响时跳过 `verify`，不下载固件、不生成设备产物。
+
+| 改动路径 | 选择的设备固件 |
+|---|---|
+| `targets/<id>/` | 对应固件，以及显式复用该目录文件的目标 |
+| `targets/_families/<family>.toml`、`ports/<family>/` | 该家族全部固件，以及配置引用该端口的其他目标 |
+| `installer/<strategy>/`、`tests/installers/<strategy>/` | 配置中使用该注入器或测试组的目标 |
+| `plugins/<feature>/targets/<id>/` | 对应固件 |
+| `plugins/<feature>/` 下的共用文件 | 该功能包各目标目录声明的固件；旧目录格式按 `manifest.json` 的 `target` 识别 |
+| `crates/`、`sdk/`、`tools/`、`assets/`、`tests/platform/`、`tests/support/`、`.github/` | 全部已登记目标 |
+| 根构建配置、依赖锁定文件、`targets/registry.toml`、公共适配目录 | 全部已登记目标 |
+| `docs/`、根 README 等说明文件、`tests/common/` | 只运行共用检查；被目标配置显式引用的文件仍选择其使用者 |
+
+公共适配目录为 `ports/common/`、`ports/shared/`、`installer/common/`、`installer/shared/`、`targets/common/` 和 `targets/_shared/`。未识别的源码路径按全量处理；无目标使用的端口或注入器目录不产生设备任务。一次改动命中多个规则时合并去重。删除的目标不再构建；新增目标按当前注册表纳入选择。
+
+PR 比较共同祖先与当前检出的代码；推送比较事件的 `before` 与当前代码，包含本次推送的全部提交。重命名同时按旧、新路径计算，旧格式功能包清单切换目标时也同时考虑修改前后的目标。手动运行、首次推送或无法取得比较基线时全量运行。每次运行的 Actions Summary 和 `targets` 日志会列出改动、入选目标与原因。发布前需要全部设备产物时，手动运行 `Cube CI`。
+
+本地可以预览选择结果（比较已提交的 Git 版本）：
+
+```sh
+python3 tools/ci_targets.py --base <commit> --head HEAD
+python3 tools/ci_targets.py --base origin/main --head HEAD --merge-base
+python3 tools/ci_targets.py --all
+```
+
+`plugins/` 中存在 C 示例时随所选目标构建打包，不执行功能包测试；`plugins/launcher-layout/targets/band10pro-3.101.043/` 中的独立 Rust 示例仍单独构建。固件只在 runner 的临时目录下载。
 
 版本由维护者手动发布，推送版本标签不会自动创建 Release 或上传发布附件。发布时：
 

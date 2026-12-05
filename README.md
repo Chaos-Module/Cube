@@ -62,7 +62,7 @@ python3 tools/verify.py --target band10pro-3.101.043 --firmware /path/to/firmwar
 
 `plugins/<id>/targets/<target-id>/` 的 C 工程可按需加入；构建器额外输出 `dist/<target-id>/plugins/<id>.cube`。仓库中的 launcher-layout 是独立 Rust 工程，使用自己的构建脚本。示例包独立安装，注册表盘只部署主程序。功能包开发与打包方式见[功能包开发指南（单文件）](docs/DEVELOPMENT.md)。固件镜像与构建产物不进入源码仓库。
 
-版本由维护者在 GitHub Releases 手动发布。CI 自动构建、检查并上传产物，可从对应 Actions 运行的 **Artifacts → cube-band10pro-3.101.043** 下载；发布步骤见[构建与验证](docs/BUILD.md#github-工作流)。
+版本由维护者在 GitHub Releases 手动发布。CI 始终运行一次共用检查，按改动目录识别受影响的设备固件，仅为这些目标构建、检查并上传产物；手动运行时检查全部目标。可从对应 Actions 运行的 **Artifacts → cube-band10pro-3.101.043** 下载该目标产物；选择规则和发布步骤见[构建与验证](docs/BUILD.md#github-工作流)。
 
 ## 验证范围
 

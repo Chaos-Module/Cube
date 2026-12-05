@@ -109,3 +109,16 @@ def list_targets(root=ROOT):
         load_target(p.parent.name, root)
         for p in sorted((Path(root) / "targets").glob("*/target.toml"))
     ]
+
+
+def matrix_for(targets):
+    return {
+        "include": [
+            {
+                "target": target.id,
+                "firmware_url": target.data["firmware"]["url"],
+                "rust_target": target.data["build"]["rust_target"],
+            }
+            for target in targets
+        ]
+    }
