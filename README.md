@@ -79,7 +79,6 @@ CI 检查主平台、共用校验器与输入模型、Lua 安装器、资源和�
 - [设备与固件适配结构](docs/PORTING.md)
 - [功能包开发指南：环境、SDK、资源、存储与打包（单文件）](docs/DEVELOPMENT.md)
 - [原生控件与页面生命周期依据](docs/FIRMWARE-UI.md)
-- [贡献方式](CONTRIBUTING.md)
 - [第三方声明](THIRD_PARTY_NOTICES.md)
 
 插件开发文档只维护 `docs/DEVELOPMENT.md`。核心使用 Rust no_std，示例和模块入口使用 C，注册表盘使用 Lua。功能包拥有完整设备权限；当前范围为本地功能加载与原生界面，不包含连接或传输组件。

@@ -267,14 +267,14 @@ CUBE_INPUT_NUMBER | CUBE_INPUT_DECIMAL | CUBE_INPUT_SIGNED
 FIRMWARE=/absolute/path/to/firmware.bin
 ZIG=$(python3 -c 'import pathlib,ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')
 python3 tools/build.py --target band10pro-3.101.043 --firmware "$FIRMWARE" --zig "$ZIG" --plugin plugins/my-feature/targets/band10pro-3.101.043
-target/debug/cubectl inspect dist/band10pro-3.101.043/plugins/my-feature/targets/band10pro-3.101.043.cube
+target/debug/cubectl inspect dist/band10pro-3.101.043/plugins/my-feature.cube
 ```
 
 也可使用 `arm-none-eabi-gcc`，或支持 ARM 目标的 Clang，此时省略 `--zig`。Windows 使用相应的 `.exe` 路径与终端激活方式。
 
 最终安装到设备的是 `my-feature.cube`。`.ko` 是包内原生模块，不要直接当作功能包投递；手动把普通 ZIP 改后缀也不等于合法 `.cube`。
 
-未传 `--plugin` 时会构建找到的 `plugins/*/manifest.json`；目录不存在或没有示例时只生成主平台产物。可重复传入 `--plugin` 来选择工程。构建脚本同时重新生成主平台安装器，但开发功能包时通常只需投递对应 `.cube`。
+未传 `--plugin` 时会构建 `plugins/*/targets/<target-id>/` 下找到的 C 工程，也兼容目标匹配的旧式 `plugins/*/manifest.json`；目录不存在或没有 C 工程时只生成主平台产物。可重复传入 `--plugin` 来选择工程。构建脚本同时重新生成主平台安装器，但开发功能包时通常只需投递对应 `.cube`。
 
 主平台验证只需要主程序和注册表盘产物，不依赖示例源码或功能包，也不执行功能包测试：
 
