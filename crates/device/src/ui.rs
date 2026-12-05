@@ -3,8 +3,8 @@ use crate::{directory, firmware as fw, ipc, plugins};
 use core::{mem, ptr};
 use cube_core::Error;
 use cube_sdk::{
-    DirectoryEntryV1, DirectoryUiV1, UiV1, ROW_CHECKED, ROW_INFO, ROW_LINK, ROW_MARQUEE, ROW_RADIO,
-    ROW_SWITCH, ROW_TEXT, ROW_WRAP,
+    DirectoryEntryV1, DirectoryUiV1, FileUiV1, UiV1, ROW_CHECKED, ROW_INFO, ROW_LINK, ROW_MARQUEE,
+    ROW_RADIO, ROW_SWITCH, ROW_TEXT, ROW_WRAP,
 };
 pub const PAGE_COUNT: usize = 11;
 pub const KEYBOARD: usize = 10;
@@ -834,12 +834,27 @@ unsafe extern "C" fn read_directory(
     rows: *mut DirectoryEntryV1,
     capacity: u32,
 ) -> i32 {
-    if !PLUGIN_RENDERING
-        || plugins::owner_slot(owner) != Some((PAGES[BUILD_PID].data & 255) as usize)
-    {
+    if !is_rendering_owner(owner) {
         return -(Error::Busy as i32);
     }
     directory::read(path, length, offset, rows, capacity)
+}
+
+unsafe extern "C" fn read_preview(
+    owner: u32,
+    path: *const u8,
+    length: u32,
+    output: *mut u8,
+    capacity: u32,
+) -> i32 {
+    if !is_rendering_owner(owner) {
+        return -(Error::Busy as i32);
+    }
+    directory::read_preview(path, length, output, capacity)
+}
+
+unsafe fn is_rendering_owner(owner: u32) -> bool {
+    PLUGIN_RENDERING && plugins::owner_slot(owner) == Some((PAGES[BUILD_PID].data & 255) as usize)
 }
 unsafe fn add(title: &[u8], subtitle: Option<&[u8]>, action: u32, flags: u32) {
     create_row(
@@ -1027,12 +1042,15 @@ unsafe fn render(page: usize) {
                     PLUGIN_RENDERING = true;
                     let render = descriptor.render.unwrap();
                     let result = if descriptor.has_directory_ui() {
-                        api.size = mem::size_of::<DirectoryUiV1>() as u32;
-                        let directory_ui = DirectoryUiV1 {
-                            ui: api,
-                            read_directory,
+                        api.size = mem::size_of::<FileUiV1>() as u32;
+                        let file_ui = FileUiV1 {
+                            directory: DirectoryUiV1 {
+                                ui: api,
+                                read_directory,
+                            },
+                            read_preview,
                         };
-                        render(number, ptr::addr_of!(directory_ui).cast::<UiV1>())
+                        render(number, ptr::addr_of!(file_ui).cast::<UiV1>())
                     } else {
                         render(number, &api)
                     };

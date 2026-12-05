@@ -20,6 +20,7 @@
 #define CUBE_DIRECTORY_NAME_BYTES 97u
 #define CUBE_DIRECTORY_PAGE_ROWS 9u
 #define CUBE_DATA_RELATIVE_PATH_BYTES 249u
+#define CUBE_FILE_PREVIEW_BYTES 2049u
 #define CUBE_DIRECTORY_OTHER 0u
 #define CUBE_DIRECTORY_FOLDER 1u
 #define CUBE_DIRECTORY_FILE 2u
@@ -44,6 +45,11 @@ typedef struct cube_directory_ui_v1 {
                               uint32_t path_length, uint32_t offset,
                               cube_directory_entry_v1 *rows, uint32_t capacity);
 } cube_directory_ui_v1;
+typedef struct cube_file_ui_v1 {
+    cube_directory_ui_v1 directory;
+    int32_t (*read_preview)(uint32_t owner, const uint8_t *path, uint32_t path_length,
+                            uint8_t *output, uint32_t capacity);
+} cube_file_ui_v1;
 typedef struct cube_plugin_v1 {
     uint32_t size, magic, abi;
     const char *id;
@@ -80,6 +86,7 @@ _Static_assert(sizeof(cube_host_v1)==20, "host ABI");
 _Static_assert(sizeof(cube_ui_v1)==20, "UI ABI");
 _Static_assert(sizeof(cube_plugin_v1)==40, "plugin ABI");
 _Static_assert(sizeof(cube_directory_ui_v1)==24, "directory UI ABI");
+_Static_assert(sizeof(cube_file_ui_v1)==28, "file UI ABI");
 _Static_assert(sizeof(cube_directory_entry_v1)==98, "directory record ABI");
 _Static_assert(sizeof(cube_input_v1)==36, "input ABI");
 #endif

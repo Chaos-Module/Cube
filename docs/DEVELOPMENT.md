@@ -564,6 +564,19 @@ typedef struct cube_directory_ui_v1 {
 函数返回实际条数或负错误。路径和输出都由调用方借出，函数返回后即可复用。
 选择文件名时应保留原始字节，展示时再将非 UTF-8 或不可见字符替换为提示。
 
+宿主还可提供只读文件预览。先核对 `ui->size >= sizeof(cube_file_ui_v1)`，再读取表尾。
+路径为 `/data` 下的相对文件路径，最长 249 字节，父目录和最终条目会先核对类型。
+每次从文件开头读取不超过 2049 字节，返回有效字节数或负错误。多出的一个字节可让
+调用方判断 2048 字节的文本预览是否截断。输出为原始字节，无 NUL 终止承诺。
+
+```c
+typedef struct cube_file_ui_v1 {
+    cube_directory_ui_v1 directory;
+    int32_t (*read_preview)(uint32_t owner, const uint8_t *path, uint32_t path_length,
+                            uint8_t *output, uint32_t capacity);
+} cube_file_ui_v1;
+```
+
 功能模块可直接调用精确固件入口；完整权限不会因使用公共 UI 组件而受限。
 
 ### CBR1 注册与 CBH1 注入

@@ -18,6 +18,7 @@ pub const PLUGIN_DIRECTORY: u32 = 1 << 31;
 pub const DIRECTORY_NAME_BYTES: usize = 97;
 pub const DIRECTORY_PAGE_ROWS: u32 = 9;
 pub const DATA_RELATIVE_PATH_BYTES: usize = 249;
+pub const FILE_PREVIEW_BYTES: u32 = 2049;
 pub const DIRECTORY_OTHER: u8 = 0;
 pub const DIRECTORY_FOLDER: u8 = 1;
 pub const DIRECTORY_FILE: u8 = 2;
@@ -62,6 +63,18 @@ pub struct DirectoryUiV1 {
         path_length: u32,
         offset: u32,
         rows: *mut DirectoryEntryV1,
+        capacity: u32,
+    ) -> i32,
+}
+
+#[repr(C)]
+pub struct FileUiV1 {
+    pub directory: DirectoryUiV1,
+    pub read_preview: unsafe extern "C" fn(
+        owner: u32,
+        path: *const u8,
+        path_length: u32,
+        output: *mut u8,
         capacity: u32,
     ) -> i32,
 }
