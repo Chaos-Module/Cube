@@ -721,7 +721,149 @@
         206,
         44
       ]
+    },
+    {
+      "address": "0xc1f900c",
+      "bytes": [
+        152,
+        181,
+        4,
+        70,
+        3,
+        75,
+        0,
+        175,
+        25,
+        104,
+        255,
+        247,
+        7,
+        248,
+        32,
+        70
+      ]
+    },
+    {
+      "address": "0xc1f903c",
+      "bytes": [
+        152,
+        181,
+        8,
+        75,
+        1,
+        70,
+        0,
+        175,
+        24,
+        104,
+        255,
+        247,
+        159,
+        248,
+        4,
+        70
+      ]
+    },
+    {
+      "address": "0xc1f9020",
+      "bytes": [
+        40,
+        76,
+        15,
+        32,
+        152,
+        181,
+        4,
+        70,
+        3,
+        75,
+        10,
+        70,
+        0,
+        175,
+        25,
+        104
+      ]
+    },
+    {
+      "address": "0xc1f9060",
+      "bytes": [
+        40,
+        76,
+        15,
+        32,
+        152,
+        181,
+        3,
+        70,
+        10,
+        70,
+        8,
+        73,
+        0,
+        175,
+        8,
+        104
+      ]
+    },
+    {
+      "address": "0xc1f7f80",
+      "bytes": [
+        76,
+        104,
+        74,
+        105,
+        1,
+        52,
+        26,
+        68,
+        74,
+        97,
+        76,
+        96,
+        64,
+        104,
+        202,
+        104
+      ]
+    },
+    {
+      "address": "0xc1f8086",
+      "bytes": [
+        182,
+        70,
+        188,
+        70,
+        188,
+        232,
+        15,
+        0,
+        174,
+        232,
+        15,
+        0,
+        156,
+        232,
+        7,
+        0
+      ]
     }
   ],
-  "validation": "inherited static firmware ABI; this project has no device validation"
+  "validation": "inherited static firmware ABI; this project has no device validation",
+  "heap_abi": {
+    "source": "WenHuaYiYang/Chaos-Module b2dcd6b9315552d5becce52a2181cc322f8f9a51, supervisor/src/fw_api/sys.rs and exact hash-pinned AP disassembly",
+    "mallinfo": "0x0c1f900d",
+    "malloc": "0x0c1f903d",
+    "heap_pointer_cell": "0x200f4c28",
+    "mallinfo_words": [
+      "arena",
+      "free_blocks",
+      "used_blocks",
+      "largest_free",
+      "used_bytes",
+      "free_bytes",
+      "peak_used_bytes"
+    ],
+    "evidence": "Static AP instruction checks and ARM wrapper emulation; no device validation"
+  }
 }

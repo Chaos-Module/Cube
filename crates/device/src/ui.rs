@@ -11,6 +11,7 @@ pub const PULSE_MS: u32 = 16;
 const SETTLE_FRAMES: u32 = 20;
 const FRAME_COUNT: usize = 24;
 const HOME: usize = 0;
+const MAX_ROWS: usize = cube_core::MAX_PLUGINS + 3;
 const ABOUT: usize = 1;
 const FIRST_PLUGIN: usize = 2;
 const LAST_PLUGIN: usize = 9;
@@ -58,7 +59,7 @@ struct Page {
     epoch: u32,
     rebuild: bool,
     count: usize,
-    rows: [CachedRow; 40],
+    rows: [CachedRow; MAX_ROWS],
 }
 impl Page {
     const EMPTY: Self = Self {
@@ -80,7 +81,7 @@ impl Page {
         epoch: 0,
         rebuild: false,
         count: 0,
-        rows: [CachedRow::EMPTY; 40],
+        rows: [CachedRow::EMPTY; MAX_ROWS],
     };
 }
 static mut PAGES: [Page; FRAME_COUNT] = [Page::EMPTY; FRAME_COUNT];
@@ -669,7 +670,12 @@ unsafe fn create_row(
     flags: u32,
     callback: u32,
 ) -> u32 {
-    if ROWS >= 40
+    let limit = if PAGES[BUILD_PID].page == HOME {
+        MAX_ROWS
+    } else {
+        40
+    };
+    if ROWS >= limit
         || action > 65535
         || title.is_null()
         || flags & !255 != 0
@@ -833,7 +839,8 @@ unsafe fn error_text(code: i32) -> &'static [u8] {
         0 => b"\0",
         x if x == Error::Checksum as i32 => "完整性校验失败\0".as_bytes(),
         x if x == Error::Target as i32 => "功能包不适配当前固件\0".as_bytes(),
-        x if x == Error::Capacity as i32 => "驻留模块已满，请重启后导入\0".as_bytes(),
+        x if x == Error::Capacity as i32 => "最多可导入 64 个功能\0".as_bytes(),
+        x if x == Error::Memory as i32 => "请停用部分功能并重启\0".as_bytes(),
         x if x == Error::Exists as i32 => "该功能本次启动已删除，请重启后导入\0".as_bytes(),
         x if x == Error::Version as i32 => "版本编号需高于已装版本\0".as_bytes(),
         x if x == Error::Registration as i32 => "模块注册失败\0".as_bytes(),
@@ -907,7 +914,7 @@ unsafe fn render(page: usize) {
         PAGES[page].header = 0;
         PAGES[page].version = 0;
         PAGES[page].count = 0;
-        PAGES[page].rows = [CachedRow::EMPTY; 40];
+        PAGES[page].rows = [CachedRow::EMPTY; MAX_ROWS];
         PAGES[page].rebuild = false;
     }
     if PAGES[page].content == 0 {
@@ -938,6 +945,23 @@ unsafe fn render(page: usize) {
     match kind {
         HOME => {
             add("关于\0".as_bytes(), None, 1, ROW_LINK);
+            let notices = plugins::notices();
+            if notices & plugins::NOTICE_MEMORY != 0 {
+                add(
+                    "内存不足\0".as_bytes(),
+                    Some("请停用部分功能并重启\0".as_bytes()),
+                    0,
+                    ROW_INFO,
+                );
+            }
+            if notices & plugins::NOTICE_FORMAT != 0 {
+                add(
+                    "格式错误\0".as_bytes(),
+                    Some("功能包格式错误或不完整\0".as_bytes()),
+                    0,
+                    ROW_INFO,
+                );
+            }
             for (i, slot) in plugins::slots().iter().enumerate() {
                 if !slot.removed {
                     let sub = if slot.error != 0 {
@@ -949,14 +973,6 @@ unsafe fn render(page: usize) {
                     };
                     add(&slot.manifest.name, sub, 0x100 + i as u32, ROW_LINK);
                 }
-            }
-            if plugins::last_error() != 0 {
-                add(
-                    "导入提示\0".as_bytes(),
-                    Some(error_text(plugins::last_error())),
-                    0,
-                    ROW_INFO,
-                );
             }
         }
         ABOUT => {

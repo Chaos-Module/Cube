@@ -68,6 +68,21 @@ call!(opendir,0x0c1e4529,(path:*const u8)->u32);
 call!(readdir,0x0c1e4591,(dir:u32)->u32);
 call!(closedir,0x0c1e4565,(dir:u32)->i32);
 call!(insmod,0x0c203a51,(path:*const u8,name:*const u8)->u32);
+call!(heap_malloc,0x0c1f903d,(bytes:u32)->*mut u8);
+call!(heap_mallinfo,0x0c1f900d,(output:*mut u32)->*mut u32);
+
+pub unsafe fn memory_admit(needed: u32) -> Result<(), Error> {
+    // Exact .043 mm_mallinfo returns seven 32-bit words through its first
+    // argument: arena, free/used block counts, largest, used, free, peak used.
+    // The wrapper selects the same heap cell (0x200f4c28) as heap_malloc.
+    let mut info = [0u32; 7];
+    if heap_mallinfo(info.as_mut_ptr()) != info.as_mut_ptr()
+        || info[4].checked_add(info[5]) != Some(info[0])
+    {
+        return Err(Error::Memory);
+    }
+    cube_core::memory::admit(info[5], info[3], needed)
+}
 
 pub unsafe fn top_root() -> u32 {
     // Match exact activitymanager_get_top_page_root; avoid its log-on-empty

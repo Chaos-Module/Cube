@@ -870,6 +870,60 @@ def titles(m):
     return [o["text"] for p, o in m.rows()]
 
 
+def check_heap_abi(data):
+    class HeapMachine(Machine):
+        def firmware_hook(self, cpu, address, size, data):
+            if (
+                0x0C1F900C <= address < 0x0C1F9020
+                or 0x0C1F903C <= address < 0x0C1F9052
+                or 0x0C1F8028 <= address < 0x0C1F80A2
+            ):
+                return
+            super().firmware_hook(cpu, address, size, data)
+
+    m = HeapMachine(data)
+    heap = m.alloc(512)
+    m.put32(0x200F4C28, heap)
+    arena, used, free, largest, deferred = 29 * 1024 * 1024, 5 * 1024 * 1024, 0, 4096, 512
+    free = arena - used
+    # The real mallinfo adds the heap header and accounts deferred frees.
+    m.put32(heap + 0x10, arena - 0x16C)
+    m.put32(heap + 0x14, used - 0x16C)
+
+    def walk(args):
+        assert args[:2] == [heap, 0x0C1F7F45]
+        m.cpu.mem_write(args[2], struct.pack("<7I", 0, 7, 9, largest, used - 0x16C, free, 0))
+        return 0
+
+    def pending(args):
+        m.cpu.mem_write(args[0], bytes(24))
+        m.put32(args[0] + 20, deferred)
+        return 0
+
+    allocated = m.alloc(32)
+
+    def malloc(args):
+        assert args[:2] == [heap, 20]
+        return allocated
+
+    m.api.update({0x0C1F8460: walk, 0x0C1F7508: pending, 0x0C1F8188: malloc})
+    output = m.alloc(36)
+    m.cpu.mem_write(output, b"\xa5" * 36)
+    assert m.call(0x0C1F900D, output + 4) == output + 4
+    assert bytes(m.cpu.mem_read(output, 4)) == b"\xa5" * 4
+    assert bytes(m.cpu.mem_read(output + 32, 4)) == b"\xa5" * 4
+    assert struct.unpack("<7I", m.cpu.mem_read(output + 4, 28)) == (
+        arena,
+        7,
+        9,
+        largest,
+        used - deferred,
+        free + deferred,
+        used,
+    )
+    assert m.call(0x0C1F903D, 20) == allocated
+
+
 def check_lua_scroll_bindings(data):
     class LuaBindingMachine(Machine):
         def firmware_hook(self, cpu, address, size, data):
@@ -1034,6 +1088,7 @@ def smoke(firmware):
     assert m.transition_frames and all(visible for phase, visible in m.transition_frames)
     assert not m.transition_work, "platform transitions must defer UI updates and scans"
     lua_scroll = check_lua_scroll_bindings(data)
+    check_heap_abi(data)
     check_about(data)
     bad = bytearray(data)
     bad[0x0C1AFF60 - 0x0C0C0000] ^= 1
@@ -1054,6 +1109,7 @@ def smoke(firmware):
         "one_initial_render_after_scan": "passed",
         "real_043_lifecycle_slots": "passed",
         "actual_firmware_lua_scroll_axis": lua_scroll,
+        "actual_firmware_heap_wrappers_and_28_byte_layout": "passed",
         "about_plain_sections_icon_name_version_developers_license": "passed",
         "vendor_content_size_from_actual_label_class": "passed",
         "outgoing_content_preserved_during_native_transitions": "passed",

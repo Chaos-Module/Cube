@@ -15,12 +15,8 @@ pub struct Slot {
     pub removed: bool,
     pub error: i32,
     pub generation: u32,
-    pub resident: usize,
+    pub host: *const HostV1,
     pub blocked: bool,
-}
-#[derive(Clone, Copy)]
-pub struct HostStorage {
-    pub words: [u32; 5],
 }
 impl Slot {
     const EMPTY: Self = Self {
@@ -31,13 +27,11 @@ impl Slot {
         removed: false,
         error: 0,
         generation: 0,
-        resident: 0,
+        host: ptr::null(),
         blocked: false,
     };
 }
-const MAX_RESIDENT: usize = 32;
-static mut HOSTS: [HostStorage; MAX_RESIDENT] = [HostStorage { words: [0; 5] }; MAX_RESIDENT];
-static mut RESIDENT_COUNT: usize = 0;
+static mut RESIDENT_COUNT: u32 = 0;
 static mut SLOTS: [Slot; MAX_PLUGINS] = [Slot::EMPTY; MAX_PLUGINS];
 static mut USED: usize = 0;
 static mut EXPECTED: usize = MAX_PLUGINS;
@@ -45,6 +39,31 @@ static mut REGISTERED: *const PluginV1 = ptr::null();
 static mut SCAN: bool = false;
 static mut READY: bool = false;
 static mut LAST_ERROR: i32 = 0;
+pub const NOTICE_MEMORY: u8 = 1;
+pub const NOTICE_FORMAT: u8 = 2;
+static mut NOTICES: u8 = 0;
+
+fn notice_for(code: i32) -> u8 {
+    match code {
+        x if x == Error::Memory as i32 => NOTICE_MEMORY,
+        x if (Error::Bounds as i32..=Error::Relocation as i32).contains(&x)
+            || x == Error::Registration as i32 =>
+        {
+            NOTICE_FORMAT
+        }
+        _ => 0,
+    }
+}
+unsafe fn record_error(error: Error) {
+    LAST_ERROR = error as i32;
+    NOTICES |= notice_for(error as i32);
+}
+pub unsafe fn notices() -> u8 {
+    SLOTS[..USED]
+        .iter()
+        .filter(|s| !s.removed)
+        .fold(NOTICES, |flags, s| flags | notice_for(s.error))
+}
 
 pub unsafe fn count() -> usize {
     SLOTS[..USED].iter().filter(|s| !s.removed).count()
@@ -106,6 +125,7 @@ pub unsafe fn poll() {
     }
     SCAN = false;
     LAST_ERROR = 0;
+    NOTICES = 0;
     let mut dir = fw::opendir(IMPORT_ROOT.as_ptr());
     if dir == 0 {
         LAST_ERROR = Error::Io as i32;
@@ -123,7 +143,7 @@ pub unsafe fn poll() {
         }
         let mut path = [0u8; 160];
         if !join(&mut path, cstr(IMPORT_ROOT), name, b"") {
-            LAST_ERROR = Error::Bounds as i32;
+            record_error(Error::Bounds);
             continue;
         }
         match import(&path) {
@@ -144,7 +164,7 @@ pub unsafe fn poll() {
                     }
                 }
             }
-            Err(e) => LAST_ERROR = e as i32,
+            Err(e) => record_error(e),
         }
     }
     if dir != 0 {
@@ -288,9 +308,6 @@ unsafe fn import(path: &[u8]) -> Result<Manifest, Error> {
         // forbid silently replacing an immutable released version.
         if package.manifest.version_code <= SLOTS[index].manifest.version_code {
             return Err(Error::Version);
-        }
-        if RESIDENT_COUNT == MAX_RESIDENT {
-            return Err(Error::Capacity);
         }
     } else if USED == MAX_PLUGINS {
         return Err(Error::Capacity);
@@ -485,40 +502,61 @@ unsafe fn load_image(index: usize) -> Result<(), Error> {
     if !SLOTS[index].descriptor.is_null() {
         return Ok(());
     }
-    if RESIDENT_COUNT == MAX_RESIDENT {
-        return Err(Error::Capacity);
-    }
     verify_installed(index)?;
-    let resident = RESIDENT_COUNT;
+    let path = module_path(cstr(&SLOTS[index].manifest.id), b"module.ko");
+    admit_image(&path)?;
+    // Owner tokens have a 24-bit generation and an 8-bit catalog index.
+    let generation = RESIDENT_COUNT
+        .checked_add(1)
+        .filter(|n| *n <= 0x00ff_ffff)
+        .ok_or(Error::Memory)?;
+    let host = fw::heap_malloc(mem::size_of::<HostV1>() as u32) as *mut [u32; 5];
+    if host.is_null() {
+        return Err(Error::Memory);
+    }
     // Failed constructors can also publish callbacks; never reuse their name
     // or host storage and never attempt rmmod in this boot session.
-    RESIDENT_COUNT += 1;
-    let path = module_path(cstr(&SLOTS[index].manifest.id), b"module.ko");
-    let mut module_name = *b"cube_generation_00\0";
+    RESIDENT_COUNT = generation;
+    let mut module_name = *b"cube_generation_00000000\0";
     const HEX: &[u8] = b"0123456789abcdef";
-    let tail = module_name.len() - 3;
-    module_name[tail] = HEX[resident >> 4];
-    module_name[tail + 1] = HEX[resident & 15];
+    let tail = module_name.len() - 9;
+    for i in 0..8 {
+        module_name[tail + i] = HEX[((generation >> ((7 - i) * 4)) & 15) as usize];
+    }
     EXPECTED = index;
     REGISTERED = ptr::null();
     let handle = fw::insmod(path.as_ptr(), module_name.as_ptr());
     EXPECTED = MAX_PLUGINS;
     if handle == 0 || REGISTERED.is_null() {
+        fw::memory_admit(0)?;
         return Err(Error::Registration);
     }
     SLOTS[index].descriptor = REGISTERED;
-    SLOTS[index].resident = resident;
-    SLOTS[index].generation = resident as u32 + 1;
-    HOSTS[resident].words = [
-        mem::size_of::<HostV1>() as u32,
-        1,
-        owner(index),
-        ui::open_plugin_page as *const () as u32,
-        ui::redraw_owner as *const () as u32,
-    ];
-    Ok(())
+    SLOTS[index].host = host as *const HostV1;
+    SLOTS[index].generation = generation;
+    ptr::write(
+        host,
+        [
+            mem::size_of::<HostV1>() as u32,
+            1,
+            owner(index),
+            ui::open_plugin_page as *const () as u32,
+            ui::redraw_owner as *const () as u32,
+        ],
+    );
+    fw::memory_admit(0)
 }
 pub unsafe fn activate(index: usize) -> Result<(), Error> {
+    let result = activate_inner(index);
+    if let Err(error) = result {
+        if index < USED {
+            SLOTS[index].error = error as i32;
+        }
+        record_error(error);
+    }
+    result
+}
+unsafe fn activate_inner(index: usize) -> Result<(), Error> {
     if index >= USED || SLOTS[index].removed {
         return Err(Error::NotFound);
     }
@@ -528,13 +566,23 @@ pub unsafe fn activate(index: usize) -> Result<(), Error> {
     if SLOTS[index].active {
         return Ok(());
     }
+    fw::memory_admit(0)?;
     storage::ensure(cstr(&SLOTS[index].manifest.id))?;
     load_image(index)?;
-    let api = HOSTS[SLOTS[index].resident].words.as_ptr() as *const HostV1;
-    if ((*SLOTS[index].descriptor).activate.unwrap())(api) != 0 {
+    fw::memory_admit(0)?;
+    if ((*SLOTS[index].descriptor).activate.unwrap())(SLOTS[index].host) != 0 {
+        fw::memory_admit(0)?;
         return Err(Error::Activation);
     }
     SLOTS[index].active = true;
+    if let Err(error) = fw::memory_admit(0) {
+        if ((*SLOTS[index].descriptor).deactivate.unwrap())() == 0 {
+            SLOTS[index].active = false;
+        } else {
+            SLOTS[index].blocked = true;
+        }
+        return Err(error);
+    }
     SLOTS[index].error = 0;
     Ok(())
 }
@@ -680,6 +728,13 @@ unsafe fn recover_updates() {
     }
 }
 unsafe fn update(index: usize, manifest: Manifest, stage: &[u8], dest: &[u8]) -> Result<(), Error> {
+    // Admit before touching the old module or its resource tree. Both native
+    // generations remain resident until reboot, including failed trials.
+    let mut candidate = [0; 160];
+    if !join(&mut candidate, cstr(stage), b"/module.ko", b"") {
+        return Err(Error::Bounds);
+    }
+    admit_image(&candidate)?;
     let old = SLOTS[index];
     if !old.enabled {
         marker(stage, b"disabled")?;
@@ -766,6 +821,11 @@ unsafe fn update(index: usize, manifest: Manifest, stage: &[u8], dest: &[u8]) ->
     }
     ui::invalidate_all();
     Ok(())
+}
+unsafe fn admit_image(path: &[u8]) -> Result<(), Error> {
+    let mut file = fw::File::open(path)?;
+    let budget = cube_core::elf::load_budget(&mut file)?;
+    fw::memory_admit(budget)
 }
 unsafe fn verify_installed(index: usize) -> Result<(), Error> {
     use sha2::{Digest, Sha256};

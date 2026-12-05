@@ -1,5 +1,36 @@
 use crate::{archive::Entry, checked_range, u16le, u32le, Error, ReadAt};
 
+/// Conservative peak budget after ELF verification: resident ALLOC sections
+/// (including NOBITS/BSS), alignment, file-backed loader scratch, and 64 KiB
+/// for loader bookkeeping/host storage. Bundled disk resources are excluded.
+pub fn load_budget<R: ReadAt>(r: &mut R) -> Result<u32, Error> {
+    let mut header = [0; 52];
+    r.read_at(0, &mut header)?;
+    let table = u32le(&header, 32);
+    let count = u16le(&header, 48) as u32;
+    if count == 0 || count > 256 || u16le(&header, 46) != 40 {
+        return Err(Error::Elf);
+    }
+    checked_range(table, count * 40, r.len())?;
+    let mut budget = r.len().checked_add(64 * 1024).ok_or(Error::Memory)?;
+    for i in 0..count {
+        let mut section = [0; 40];
+        r.read_at(table + i * 40, &mut section)?;
+        if u32le(&section, 8) & 2 == 0 || u32le(&section, 20) == 0 {
+            continue;
+        }
+        let alignment = u32le(&section, 32).max(1);
+        if !alignment.is_power_of_two() {
+            return Err(Error::Elf);
+        }
+        budget = budget
+            .checked_add(u32le(&section, 20))
+            .and_then(|n| n.checked_add(alignment.max(16)))
+            .ok_or(Error::Memory)?;
+    }
+    Ok(budget)
+}
+
 pub fn verify<R: ReadAt>(r: &mut R, entry: Entry) -> Result<(), Error> {
     fn get<R: ReadAt>(r: &mut R, e: Entry, off: u32, out: &mut [u8]) -> Result<(), Error> {
         checked_range(off, out.len() as u32, e.size)?;

@@ -1,4 +1,4 @@
-"""Check .043 lifecycle callback slots from actual Thumb load instructions."""
+"""Check .043 UI and heap ABI against the hash-pinned AP instructions."""
 
 import argparse
 import hashlib
@@ -76,6 +76,22 @@ def verify(data):
     label_size_defaults = 0x0CCE6898 - 0x0C0C0000
     if struct.unpack_from("<II", data, label_size_defaults) != (0x200007D1, 0x200007D1):
         raise ValueError("vendor CONTENT size ABI differs")
+    # mallinfo(out) passes the selected heap in r1 and returns out in r0;
+    # malloc(bytes) passes the same heap in r0 and the size in r1.
+    for literal in (0x0C1F9020, 0x0C1F9060):
+        if struct.unpack_from("<I", data, literal - 0x0C0C0000)[0] != 0x200F4C28:
+            raise ValueError("native heap selection differs")
+    for address, expected in (
+        (0x0C1F900C, "98b50446034b00af1968fff707f8204698bd00bf"),
+        (0x0C1F903C, "98b5084b014600af1868fff79ff8044608b1204698bdebf7"),
+        # Collector: free bytes at word 5, largest block at word 3.
+        (0x0C1F7F80, "4c684a6901341a444a614c604068ca68904288bfcb60f8bd"),
+        # Output copy is 4 + 3 words (28 bytes), not a host libc mallinfo.
+        (0x0C1F8086, "b646bc46bce80f00aee80f009ce807008ee80700"),
+    ):
+        offset = address - 0x0C0C0000
+        if data[offset : offset + len(expected) // 2] != bytes.fromhex(expected):
+            raise ValueError(f"native heap ABI differs at {address:#x}")
     return {name: offset // 4 for name, (_, offset) in LOADS.items()}
 
 
