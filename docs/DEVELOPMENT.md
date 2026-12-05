@@ -4,7 +4,7 @@
 
 适用基线：Cube 1.0.0，小米手环 10 Pro，固件 3.101.043。
 
-开发和构建统一使用本文定义的 SDK 与功能包规范，优先使用 C；完整公共 C 接口和 Rust 对接方式均在本文内列出。项目许可证为 **AGPL-3.0-only**。
+SDK 和公开接口保持原样；功能包按 `plugins/<id>/targets/<target-id>/` 组织独立适配。当前只提供 `.043` 目标，构建器也兼容原有顶层 C 工程目录。开发和构建统一使用本文定义的 SDK 与功能包规范，优先使用 C；完整公共 C 接口和 Rust 对接方式均在本文内列出。项目许可证为 **AGPL-3.0-only**。
 
 ## 1. 准备开发环境
 
@@ -31,21 +31,21 @@ rustup target add thumbv8m.main-none-eabi --toolchain 1.85.1
 
 ## 2. 创建功能包
 
-示例作为独立工程按需添加，仓库无需预置 `plugins/`。后续可将单个示例放入 `plugins/<id>/`；也可用脚手架创建该目录及文件：
+示例作为独立工程按需添加，仓库无需预置 `plugins/`。后续可将单个示例放入 `plugins/<id>/targets/<target-id>/`；也可用脚手架创建该目录及文件：
 
 ```sh
-python3 tools/new_plugin.py my-feature --name 我的功能
+python3 tools/new_plugin.py my-feature --target band10pro-3.101.043 --name 我的功能
 ```
 
 生成：
 
 ```text
-plugins/my-feature/
+plugins/my-feature/targets/band10pro-3.101.043/
   manifest.json
   main.c
 ```
 
-可在功能包工程根目录（如 `plugins/my-feature/`）添加统一命名的 `resources/`，其中的普通文件和子目录会自动装入 `.cube`；空文件和空目录也会保留。不需要在 JSON 中声明资源清单。`settings/` 是设备运行时目录，不随包分发。
+可在功能包工程根目录（如 `plugins/my-feature/targets/band10pro-3.101.043/`）添加统一命名的 `resources/`，其中的普通文件和子目录会自动装入 `.cube`；空文件和空目录也会保留。不需要在 JSON 中声明资源清单。`settings/` 是设备运行时目录，不随包分发。
 
 目录根层的所有 `.c` 文件都会参与构建。构建器自动加入模块入口：构造函数通过本地控制节点注册静态 `cube_plugin` 描述符，并避免重复注册。功能代码只需提供本文示例中的描述符与五个回调，无需再实现 `module_main` 或构造函数。
 
@@ -266,8 +266,8 @@ CUBE_INPUT_NUMBER | CUBE_INPUT_DECIMAL | CUBE_INPUT_SIGNED
 ```sh
 FIRMWARE=/absolute/path/to/firmware.bin
 ZIG=$(python3 -c 'import pathlib,ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')
-python3 tools/build.py --firmware "$FIRMWARE" --zig "$ZIG" --plugin plugins/my-feature
-target/debug/cubectl inspect dist/band10pro-3.101.043/plugins/my-feature.cube
+python3 tools/build.py --target band10pro-3.101.043 --firmware "$FIRMWARE" --zig "$ZIG" --plugin plugins/my-feature/targets/band10pro-3.101.043
+target/debug/cubectl inspect dist/band10pro-3.101.043/plugins/my-feature/targets/band10pro-3.101.043.cube
 ```
 
 也可使用 `arm-none-eabi-gcc`，或支持 ARM 目标的 Clang，此时省略 `--zig`。Windows 使用相应的 `.exe` 路径与终端激活方式。
@@ -279,7 +279,7 @@ target/debug/cubectl inspect dist/band10pro-3.101.043/plugins/my-feature.cube
 主平台验证只需要主程序和注册表盘产物，不依赖示例源码或功能包，也不执行功能包测试：
 
 ```sh
-python3 tools/build.py --firmware "$FIRMWARE" --zig "$ZIG"
+python3 tools/build.py --target band10pro-3.101.043 --firmware "$FIRMWARE" --zig "$ZIG"
 python3 tools/verify.py --firmware "$FIRMWARE"
 ```
 
@@ -583,7 +583,7 @@ pub unsafe fn keyboard_open_043(request: &InputV1) -> i32;
 
 二者成功返回 0。前者在构造阶段发布不可变描述符，后者从当前前台功能的交互回调请求键盘。Rust 必须提供 panic_handler、静态描述符、module_main 和 `.init_array` 构造函数。C 自动目录流程只编译 C 文件，Rust 工程使用下面的手动流程。
 
-以 `plugins/my-feature/` 为例，工程根目录放第 2 节定义的 manifest.json 以及可选资源目录；Rust 项目配置如下：
+以 `plugins/my-feature/targets/band10pro-3.101.043/` 为例，工程根目录放第 2 节定义的 manifest.json 以及可选资源目录；Rust 项目配置如下：
 
 ```toml
 [package]
@@ -596,7 +596,7 @@ license = "AGPL-3.0-only"
 crate-type = ["staticlib"]
 
 [dependencies]
-cube-sdk = { path = "../../sdk/rust" }
+cube-sdk = { path = "../../../../sdk/rust" }
 
 [profile.release]
 panic = "abort"
@@ -640,7 +640,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 ```sh
 mkdir -p work/rust-feature
 RUSTFLAGS="-C target-cpu=generic" cargo build \
-  --manifest-path plugins/my-feature/Cargo.toml --release \
+  --manifest-path plugins/my-feature/targets/band10pro-3.101.043/Cargo.toml --release \
   --target thumbv8m.main-none-eabi --target-dir work/rust-feature/target
 cargo build -p cubectl --locked
 RUST_SYSROOT=$(rustc --print sysroot)
@@ -657,7 +657,7 @@ sys.path.insert(0, "tools")
 import assets, elf, package
 module = Path("work/rust-feature/module.ko")
 elf.normalize(module)
-project = Path("plugins/my-feature")
+project = Path("plugins/my-feature/targets/band10pro-3.101.043")
 icon = (project / "icon.bin").read_bytes() if (project / "icon.bin").is_file() else assets.icon(90)
 package.build(project / "manifest.json", module, icon, Path("work/rust-feature/my-feature.cube"))
 PY

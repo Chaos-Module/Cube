@@ -1,9 +1,10 @@
 #![no_std]
 #![allow(static_mut_refs)]
+include!(concat!(env!("OUT_DIR"), "/target.rs"));
 mod about;
 mod firmware;
 mod ipc;
-mod keyboard;
+use port::keyboard;
 mod plugins;
 mod storage;
 mod ui;

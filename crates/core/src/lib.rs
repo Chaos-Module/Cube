@@ -5,11 +5,13 @@ pub mod elf;
 pub mod manifest;
 pub mod memory;
 
-pub const TARGET: &str = "band10pro-3.101.043";
-pub const AP_SHA256: [u8; 32] = [
-    0x51, 0x93, 0x07, 0x67, 0x56, 0x65, 0xe4, 0x86, 0x6d, 0x72, 0x2a, 0x81, 0x19, 0xa9, 0x85, 0x89,
-    0xc3, 0x97, 0xb6, 0x14, 0xac, 0x32, 0x94, 0xcb, 0x87, 0xbf, 0xc8, 0x6d, 0xe4, 0x57, 0x56, 0xec,
-];
+/// Exact compatibility context supplied by the device or desktop registry.
+/// This is internal validation data; the public plugin ABI is unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target<'a> {
+    pub id: &'a str,
+    pub ap_sha256: [u8; 32],
+}
 pub const MAX_PLUGINS: usize = 64;
 pub const MAX_DEPTH: usize = 8;
 pub const MAX_PACKAGE: u32 = 4 * 1024 * 1024;

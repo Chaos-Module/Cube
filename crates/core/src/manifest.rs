@@ -1,4 +1,4 @@
-use crate::{cstr, u16le, u32le, valid_id, Error, AP_SHA256, TARGET};
+use crate::{cstr, u16le, u32le, valid_id, Error, Target};
 pub const MANIFEST_SIZE: usize = 256;
 pub const RESOURCE_MANIFEST_SIZE: usize = 288;
 
@@ -22,7 +22,7 @@ impl Manifest {
         icon_sha256: [0; 32],
         resources_sha256: [0; 32],
     };
-    pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
+    pub fn parse(bytes: &[u8], target: &Target<'_>) -> Result<Self, Error> {
         if ![MANIFEST_SIZE, RESOURCE_MANIFEST_SIZE].contains(&bytes.len())
             || &bytes[..4] != b"CBM1"
             || u16le(bytes, 4) != 1
@@ -32,7 +32,7 @@ impl Manifest {
         if u16le(bytes, 6) != 1 {
             return Err(Error::Abi);
         }
-        if bytes[16..48] != AP_SHA256 || cstr(&bytes[160..192]) != TARGET.as_bytes() {
+        if bytes[16..48] != target.ap_sha256 || cstr(&bytes[160..192]) != target.id.as_bytes() {
             return Err(Error::Target);
         }
         if u32le(bytes, 12) != 1 || u32le(bytes, 8) == 0 {

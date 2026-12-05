@@ -12,9 +12,9 @@ Cube（魔方）的包格式、原生接口、生命周期、业务模块与本�
 
 crates/device/src/firmware.rs、ipc.rs、ui.rs 采用或改写该提交中 supervisor/src/ipc.rs、ui.rs、page.rs、fw_api.rs、fw_api/page.rs、gfx.rs、fs.rs、sys.rs 与相关状态定义中的固件 ABI、描述符和页面生命周期处理。
 
-tools/module.ld、tools/elf.py 的布局处理及 tools/installer.py 的 p67 容器布局，参考并改写 tools/merge_sections.ld、fix_ko_layout.py、p67_pack.py。tools/assets.py 的预览编码遵循 gen_preview.py 记录的固件格式，图案与图标为本项目生成。
+tools/module.ld、tools/elf.py 的布局处理及 installer/p67-watchface/container.py 的 p67 容器布局，参考并改写 tools/merge_sections.ld、fix_ko_layout.py、p67_pack.py。tools/assets.py 的预览编码遵循 gen_preview.py 记录的固件格式，图案与图标为本项目生成。
 
-installer/main.lua 的 Lua LVGL 对齐用法参考该提交的 installer/chaos_installer.lua；注册界面布局、日志和注册流程由本项目实现。
+installer/p67-watchface/main.lua 的 Lua LVGL 对齐用法参考该提交的 installer/chaos_installer.lua；注册界面布局、日志和注册流程由本项目实现。
 
 crates/core/src/pinyin_data.rs 保留该固定提交的离线拼音候选表；input.rs 与公共键盘参考其 keyboard.rs 的拼音分段、UTF-8 编辑及原生控件布局。表作为源码随仓库提供，原生成注释保留。
 
@@ -39,3 +39,5 @@ resvg_py（及其 resvg 渲染依赖）与 Pillow（HPND 等）用于把用户�
 Zig、Unicorn 与 Lupa 仅用于编译或测试，不打包进设备模块。它们分别遵循自身的开源许可证。
 
 分发本项目修改后的二进制时，应提供与之对应的完整源码、许可及构建/安装脚本。来源声明不替代对应源码。
+
+结构迁移后，原 firmware.rs 的精确绑定位于 targets/band10pro-3.101.043/bindings.rs，设备绘制与原生注册位于 ports/band10pro/；以上许可和来源同样适用。sdk/ 及其公开接口保持原样。

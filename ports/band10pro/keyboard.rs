@@ -227,7 +227,7 @@ unsafe fn label(parent: u32, text: *const u8) -> u32 {
     if label == 0 {
         return 0;
     }
-    fw::style_apply(label, 0x2010ce5c, 255, 0);
+    fw::style_apply(label, fw::FONT_STYLE, 255, 0);
     fw::clear_flag(label, 0x12);
     fw::local_style(label, 88, 0xffffff, 0);
     fw::label_long(label, 4);
@@ -267,14 +267,14 @@ unsafe fn viewport(parent: u32, x: i32, y: i32, w: i32, h: i32, direction: u32) 
 }
 unsafe fn draw(parent: u32, mode: u32) {
     if VIEW == 0 || VIEW_PARENT != parent {
-        VIEW = box_create(parent, 0, 0, 336, 424, 0, false);
+        VIEW = box_create(parent, 0, 0, fw::SCREEN_WIDTH, fw::CONTENT_HEIGHT, 0, false);
         if VIEW == 0 {
             return;
         }
         VIEW_PARENT = parent;
         EDITOR = fw::textarea_create(VIEW);
         if EDITOR != 0 {
-            fw::style_apply(EDITOR, 0x2010ce5c, 255, 0);
+            fw::style_apply(EDITOR, fw::FONT_STYLE, 255, 0);
             fw::size(EDITOR, 320, 108);
             fw::align(EDITOR, 1, 8, 0);
             for prop in [0x10, 0x11, 0x12, 0x13] {
@@ -314,7 +314,7 @@ unsafe fn draw(parent: u32, mode: u32) {
     if KEYS != 0 {
         fw::delete(KEYS);
     }
-    KEYS = box_create(VIEW, 0, 156, 336, 268, 0, false);
+    KEYS = box_create(VIEW, 0, 156, fw::SCREEN_WIDTH, 268, 0, false);
     LAYOUT_EPOCH = LAYOUT_EPOCH % 65535 + 1;
     VIEW_MODE = mode;
     LETTERS = [0; 26];
@@ -323,8 +323,8 @@ unsafe fn draw(parent: u32, mode: u32) {
         return;
     }
     if INPUT.numeric() {
-        let toolbar = viewport(KEYS, 0, 0, 336, 52, 3);
-        let panel = box_create(toolbar, 0, 0, 336, 52, 0, false);
+        let toolbar = viewport(KEYS, 0, 0, fw::SCREEN_WIDTH, 52, 3);
+        let panel = box_create(toolbar, 0, 0, fw::SCREEN_WIDTH, 52, 0, false);
         for (i, (code, text)) in [(LEFT, "←\0"), (RIGHT, "→\0")].iter().enumerate() {
             key(
                 panel,
@@ -338,7 +338,7 @@ unsafe fn draw(parent: u32, mode: u32) {
         }
         // Three rows fit vertically; the fourth column is reached horizontally.
         // Keep the usual 1..9 grid and put decimal/zero/sign in the next column.
-        let v = viewport(KEYS, 0, 56, 336, 156, 3);
+        let v = viewport(KEYS, 0, 56, fw::SCREEN_WIDTH, 156, 3);
         let panel = box_create(v, 0, 0, 444, 156, 0, false);
         for (r, row) in [b"123.", b"4560", b"789-"].iter().enumerate() {
             for (c, &ch) in row.iter().enumerate() {
@@ -358,7 +358,7 @@ unsafe fn draw(parent: u32, mode: u32) {
             }
         }
     } else {
-        let toolbar = viewport(KEYS, 0, 0, 336, 48, 3);
+        let toolbar = viewport(KEYS, 0, 0, fw::SCREEN_WIDTH, 48, 3);
         let actions = [
             (LEFT, "←\0"),
             (RIGHT, "→\0"),
@@ -384,10 +384,25 @@ unsafe fn draw(parent: u32, mode: u32) {
         } else {
             52
         };
-        let v = viewport(KEYS, 0, top, 336, 212 - top, if BROWSING { 12 } else { 15 });
+        let v = viewport(
+            KEYS,
+            0,
+            top,
+            fw::SCREEN_WIDTH,
+            212 - top,
+            if BROWSING { 12 } else { 15 },
+        );
         if BROWSING {
             let count = INPUT.candidate_count();
-            let panel = box_create(v, 0, 0, 336, ((count + 4) / 5) as i32 * 56, 0, false);
+            let panel = box_create(
+                v,
+                0,
+                0,
+                fw::SCREEN_WIDTH,
+                ((count + 4) / 5) as i32 * 56,
+                0,
+                false,
+            );
             for (i, slot) in CANDIDATES.iter_mut().enumerate().take(count) {
                 *slot = key(
                     panel,

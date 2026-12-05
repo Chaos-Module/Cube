@@ -239,7 +239,7 @@ unsafe fn load_catalog() {
         {
             continue;
         }
-        let Ok(manifest) = Manifest::parse(&data[..length]) else {
+        let Ok(manifest) = Manifest::parse(&data[..length], &crate::TARGET) else {
             continue;
         };
         if cstr(&manifest.id) != id {
@@ -289,7 +289,7 @@ unsafe fn retire_install(id: &[u8], dest: &[u8]) -> Result<[u8; 160], Error> {
 }
 unsafe fn import(path: &[u8]) -> Result<Manifest, Error> {
     let mut input = fw::File::open(path)?;
-    let package = archive::inspect(&mut input)?;
+    let package = archive::inspect(&mut input, &crate::TARGET)?;
     let id = cstr(&package.manifest.id);
     let existing = SLOTS[..USED]
         .iter()
@@ -420,7 +420,7 @@ unsafe fn archive_source(source: &[u8], manifest: &Manifest) -> Result<(), Error
     let mut dest = [0u8; 160];
     join(&mut dest, cstr(&directory), &suffix[..6 + count], b"");
     if let Ok(mut previous) = fw::File::open(&dest) {
-        let archived = archive::inspect(&mut previous)?;
+        let archived = archive::inspect(&mut previous, &crate::TARGET)?;
         if archived.manifest != *manifest {
             return Err(Error::Version);
         }
@@ -457,7 +457,7 @@ unsafe fn archive_matching_sources(index: usize) -> Result<(), Error> {
             let Ok(mut input) = fw::File::open(&source) else {
                 continue;
             };
-            if let Ok(package) = archive::inspect(&mut input) {
+            if let Ok(package) = archive::inspect(&mut input, &crate::TARGET) {
                 if package.manifest == SLOTS[index].manifest {
                     found = true;
                     break;

@@ -2,11 +2,17 @@
 
 ## 分层
 
-installer/main.lua 只部署主模块和图标，通过 CBH1 请求注入，不承载功能页面，也不修改启动脚本或固件分区。
+installer/p67-watchface/main.lua 只部署主模块和图标，通过 CBH1 请求注入，不承载功能页面，也不修改启动脚本或固件分区。
 
-crates/device 负责精确固件 API、系统应用注册、原生页面与功能包生命周期。crates/core 是 no_std 包校验器，设备与桌面工具使用同一份实现。sdk/c 和 sdk/rust 定义跨语言原生接口。
+crates/device 负责功能包生命周期、安装事务及公共页面路由；ports/band10pro 负责原生注册、设备界面和固件调用；targets/<id> 固定精确身份、函数绑定、对象布局及验证。crates/core 是 no_std 包校验器，设备与桌面工具使用同一份实现。sdk/c 和 sdk/rust 定义跨语言原生接口。
 
-功能包使用独立工程，可将单个示例放入 plugins/<id>/；该目录按需创建，主平台构建与测试不要求存在示例。功能代码从自己的 module.ko 加载，通过 CBR1 发布 CBA1 描述符。主程序不静态链接功能实现，CI 不运行功能包测试。
+功能包使用独立工程，可将单个示例放入 plugins/<id>/targets/<target-id>/；该目录按需创建，主平台构建与测试不要求存在示例。功能代码从自己的 module.ko 加载，通过 CBR1 发布 CBA1 描述符。主程序不静态链接功能实现，CI 不运行功能包测试。
+
+## 目标与内部端口
+
+家族默认配置放在 targets/_families，精确目标配置放在 targets/<id>/target.toml。根构建器选择端口、固件绑定和注入器；设备编译与桌面工具从同一个注册表取得身份。共用校验器通过 Target 参数核对包的目标 id 与 AP 哈希。SDK、描述符和包线格式保持原样，功能包分目标适配。
+
+注入实现位于 installer/<strategy>，可独立选择不同的安装和启动方式。工作目录与产物按 target id 隔离。完整配置、构建后端约定和测试驱动组织见 [PORTING.md](PORTING.md)。目前只登记并迁移现有 .043 目标。
 
 ## 文件与身份
 

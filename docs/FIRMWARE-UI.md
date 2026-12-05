@@ -8,7 +8,7 @@
 | 0x0c4c8905 | row_update(row, extra, primary, secondary, badge, selected:u8) |
 | 0x0c4c8c61 | row_trailing(row)，读取 row+0x50 的控件指针 |
 
-在 AP 的 0x0c4c8904 函数中，0x0c4c8912 从函数栈 +0x2c 读第六参数的低字节；+0x28 为第五参数。主、副标签分别来自寄存器 r2、r3。0x0c4c8c62 的 ldr r0,[r0,#0x50] 核对 trailing getter。两处入口的 16 字节样本已加入 target.json 与 signatures.rs，并在构建和运行前检查。
+在 AP 的 0x0c4c8904 函数中，0x0c4c8912 从函数栈 +0x2c 读第六参数的低字节；+0x28 为第五参数。主、副标签分别来自寄存器 r2、r3。0x0c4c8c62 的 ldr r0,[r0,#0x50] 核对 trailing getter。两处入口的 16 字节样本已加入 targets/band10pro-3.101.043/fingerprints.json 与 signatures.rs，并在构建和运行前检查。
 
 控件类型参考 THIRD_PARTY_NOTICES.md 中固定提交的 supervisor/src/fw_api.rs，并核对 AP 0x0c4c8208 的分发表。trailing=1 为开关，3 为箭头，6 为单选。事件挂载参考该提交的 page.rs 与 page/kit/checklist.rs：开关监听右侧控件 VALUE_CHANGED=30，单选的行本体和圆点监听 CLICKED=7。
 
@@ -18,7 +18,7 @@ Cube 在绑定自身事件前初始化选中态，程序设置初态不会触发
 
 该 AP 的实际加载指令为：0x0ca6b0ca 从 +0x58 加载 start，0x0ca6be5e 从 +0x5c 加载 pause，0x0ca6a8c6 从 +0x60 加载 stop，0x0ca6abde 从 +0x64 加载 UI destroy。分别为 word22/23/24/25。UI destroy 的回调之后，固件才读取 root 并递归删除。
 
-tools/firmware_check.py 从固定 AP 解码加载偏移；ARM 适配器独立按真实槽位派发，检查主平台首页、关于页的进退与恢复，以及关于页缓存的对象和翻阅位置。暂停、停止与对象销毁分别处理，只作废匹配描述符和 root 的实例。
+targets/band10pro-3.101.043/tests/firmware.py 从固定 AP 解码加载偏移；ARM 适配器独立按真实槽位派发，检查主平台首页、关于页的进退与恢复，以及关于页缓存的对象和翻阅位置。暂停、停止与对象销毁分别处理，只作废匹配描述符和 root 的实例。
 
 ## 键盘使用的正式入口
 

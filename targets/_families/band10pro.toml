@@ -1,0 +1,23 @@
+port = "ports/band10pro/mod.rs"
+
+[build]
+builder = "tools/buildlib/rust_arm.py"
+rust_target = "thumbv8m.main-none-eabi"
+cpu = "cortex-m33"
+zig_cpu = "cortex_m33"
+float_abi = "soft"
+linker_script = "tools/module.ld"
+c_entry = "sdk/c/entry_043.c"
+
+[memory]
+reserve = 3145728
+
+[installer]
+builder = "installer/p67-watchface/build.py"
+script = "installer/p67-watchface/main.lua"
+filename = "cube-installer-10pro-{firmware}-v{version}.bin"
+watchface_id = "980010430001"
+resource_prefix = "_lua/xiaomi-band-10-pro/"
+
+[tests]
+suites = ["tests/installers/p67_watchface"]

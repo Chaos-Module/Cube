@@ -99,7 +99,7 @@ impl Resources {
 // STORED, no extras, comments, descriptors, encryption, ZIP64 or multi-disk.
 // Resources follow root files in component-wise sorted order, allowing duplicate
 // and file/directory conflict detection using only the previous resource name.
-pub fn inspect<R: ReadAt>(r: &mut R) -> Result<Package, Error> {
+pub fn inspect<R: ReadAt>(r: &mut R, target: &crate::Target<'_>) -> Result<Package, Error> {
     let length = r.len();
     if !(22..=MAX_PACKAGE).contains(&length) {
         return Err(Error::Bounds);
@@ -260,7 +260,7 @@ pub fn inspect<R: ReadAt>(r: &mut R) -> Result<Package, Error> {
     }
     let mut raw = [0; RESOURCE_MANIFEST_SIZE];
     read(r, entries[0].offset, &mut raw[..entries[0].size as usize])?;
-    let manifest = Manifest::parse(&raw[..entries[0].size as usize])?;
+    let manifest = Manifest::parse(&raw[..entries[0].size as usize], target)?;
     let resources_digest: [u8; 32] = if resources.count == 0 {
         [0; 32]
     } else {

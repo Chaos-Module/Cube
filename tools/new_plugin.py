@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 from package import RESERVED_IDS
+from buildlib.targets import load_target
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,14 +15,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("id")
     parser.add_argument("--name", required=True)
+    parser.add_argument("--target")
     args = parser.parse_args()
+    target = load_target(args.target)
     if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", args.id) or args.id in RESERVED_IDS:
         parser.error(
             "id must be 1-31 lowercase ASCII letters, digits, _ or -; modules/plugin/archive are reserved"
         )
     if not args.name or len(args.name.encode()) >= 64 or any(ord(c) < 32 for c in args.name):
         parser.error("name must fit a 64-byte UTF-8 field")
-    directory = ROOT / "plugins" / args.id
+    directory = ROOT / "plugins" / args.id / "targets" / target.id
     if directory.exists():
         parser.error("plugin directory already exists")
     manifest = {
@@ -31,7 +34,7 @@ def main():
         "version": "1.0.0",
         "version_code": 1,
         "abi": 1,
-        "target": "band10pro-3.101.043",
+        "target": target.id,
         "permissions": "full",
         "icon": "icon.bin",
         "module": "module.ko",

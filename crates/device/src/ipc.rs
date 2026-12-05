@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Application/page descriptor layout adapted from the sources in THIRD_PARTY_NOTICES.md.
 use crate::{firmware as fw, plugins, ui};
-use core::{mem, ptr};
+use core::ptr;
 pub const DEVICE: &[u8] = b"/dev/cube\0";
-pub const APP_ID: u32 = 205;
+pub use crate::port::registration::APP_ID;
 const fn component(text: &str) -> u32 {
     let bytes = text.as_bytes();
     let mut value = 0;
@@ -17,11 +17,6 @@ const fn component(text: &str) -> u32 {
 const BUILD_VERSION: u32 = (component(env!("CARGO_PKG_VERSION_MAJOR")) << 16)
     | (component(env!("CARGO_PKG_VERSION_MINOR")) << 8)
     | component(env!("CARGO_PKG_VERSION_PATCH"));
-const PKG: &[u8] = b"com.cube.manager\0";
-const ICON: &[u8] = b"/data/cube/icon.bin\0";
-static mut OPS: [u32; 12] = [0; 12];
-static mut META: [u32; 16] = [0; 16];
-static mut DESCRIPTORS: [[u32; 29]; ui::PAGE_COUNT] = [[0; 29]; ui::PAGE_COUNT];
 static mut INITIALIZED: bool = false;
 static mut REGISTERED: bool = false;
 static mut INJECT: bool = false;
@@ -48,11 +43,15 @@ pub unsafe fn initialize() {
     if !fw::identity_matches() {
         return;
     }
-    OPS[0] = device_open as *const () as u32;
-    OPS[1] = device_close as *const () as u32;
-    OPS[2] = device_read as *const () as u32;
-    OPS[3] = device_write as *const () as u32;
-    let result = fw::register_driver(DEVICE.as_ptr(), OPS.as_ptr(), 0o600, 0);
+    let result = crate::port::registration::register_control(
+        DEVICE.as_ptr(),
+        [
+            device_open as *const () as u32,
+            device_close as *const () as u32,
+            device_read as *const () as u32,
+            device_write as *const () as u32,
+        ],
+    );
     if result != 0 {
         return;
     }
@@ -118,12 +117,6 @@ unsafe extern "C" fn device_write(_: u32, buffer: *const u8, length: u32) -> i32
     }
     16
 }
-unsafe extern "C" fn name() -> *const u8 {
-    b"Cube\0".as_ptr()
-}
-unsafe extern "C" fn signal() -> i32 {
-    0
-}
 unsafe extern "C" fn tick(_: u32) {
     if INJECT {
         INJECT = false;
@@ -146,36 +139,15 @@ unsafe extern "C" fn tick(_: u32) {
     }
 }
 unsafe fn inject() -> Result<(), i32> {
-    if fw::app_lookup(APP_ID) != 0 {
-        return Err(-17);
-    }
-    for (i, descriptor) in DESCRIPTORS.iter_mut().enumerate() {
-        descriptor[4] = PAGE_NAMES[i].as_ptr() as u32;
-        descriptor[5] = (APP_ID << 16) | i as u32;
-        descriptor[13] = signal as *const () as u32;
-        descriptor[19] = ui::on_create as *const () as u32;
-        descriptor[20] = ui::on_resume as *const () as u32;
-        descriptor[21] = ui::on_foreground_data as *const () as u32; // +0x54
-        descriptor[22] = signal as *const () as u32; // on_start, +0x58
-        descriptor[23] = ui::on_pause as *const () as u32; // +0x5c
-        descriptor[24] = ui::on_stop as *const () as u32; // +0x60
-        descriptor[25] = ui::on_ui_destroy as *const () as u32; // +0x64
-    }
-    META[2] = PKG.as_ptr() as u32;
-    META[3] = ICON.as_ptr() as u32;
-    META[4] = APP_ID;
-    META[7] = name as *const () as u32;
-    let mut pointers = [0u32; ui::PAGE_COUNT];
-    for (i, pointer) in pointers.iter_mut().enumerate() {
-        *pointer = DESCRIPTORS[i].as_ptr() as u32;
-    }
-    let _ = fw::app_install(META.as_ptr(), pointers.as_ptr(), ui::PAGE_COUNT as u32);
-    if fw::app_lookup(APP_ID) == 0 {
-        return Err(-5);
-    }
-    fw::launcher_add(APP_ID);
-    Ok(())
+    crate::port::registration::register_app(
+        &PAGE_NAMES,
+        [
+            ui::on_create as *const () as u32,
+            ui::on_resume as *const () as u32,
+            ui::on_foreground_data as *const () as u32,
+            ui::on_pause as *const () as u32,
+            ui::on_stop as *const () as u32,
+            ui::on_ui_destroy as *const () as u32,
+        ],
+    )
 }
-// Keep the fops layout explicit; NuttX registers this array by address and the
-// module remains resident for the entire boot session.
-const _: () = assert!(mem::size_of::<u32>() == 4);

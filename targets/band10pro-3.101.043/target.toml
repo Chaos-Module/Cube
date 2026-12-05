@@ -1,0 +1,20 @@
+schema = 1
+id = "band10pro-3.101.043"
+family = "band10pro"
+device = "Xiaomi Band 10 Pro"
+version = "3.101.043"
+bindings = "targets/band10pro-3.101.043/bindings.rs"
+signatures = "targets/band10pro-3.101.043/signatures.rs"
+fingerprints = "targets/band10pro-3.101.043/fingerprints.json"
+
+[firmware]
+ap_sha256 = "519307675665e4866d722a8119a98589c397b614ac3294cb87bfc86de45756ec"
+ap_size = 13795728
+ap_base = 0x0c0c0000
+ota_sha256 = "a4ce8564778624f8287ea91015867dc1725b649fbc10f2c4fa4b6813af7bc4d9"
+ota_member = "vela_ap.bin"
+url = "https://github.com/hrk666666/firmware-archives-public/releases/download/firmware-miwear.watch.p67cn-v3.101.043-c07896c1/miwear.watch.p67cn_v3.101.043_full_a4ce8564.bin"
+
+[tests]
+driver = "targets/band10pro-3.101.043/tests/driver.py"
+firmware_check = "targets/band10pro-3.101.043/tests/firmware.py"

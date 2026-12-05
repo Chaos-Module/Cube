@@ -4,6 +4,8 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
 };
+include!(concat!(env!("OUT_DIR"), "/targets.rs"));
+
 struct Input {
     file: fs::File,
     len: u32,
@@ -32,9 +34,14 @@ impl ReadAt for Input {
         self.file.read_exact(out).map_err(|_| Error::Io)
     }
 }
-fn inspect(path: &Path, destination: Option<&Path>) -> Result<(), String> {
+fn inspect(
+    path: &Path,
+    destination: Option<&Path>,
+    target: &cube_core::Target<'_>,
+) -> Result<(), String> {
     let mut input = Input::open(path)?;
-    let package = archive::inspect(&mut input).map_err(|e| format!("package rejected: {e:?}"))?;
+    let package =
+        archive::inspect(&mut input, target).map_err(|e| format!("package rejected: {e:?}"))?;
     let id = std::str::from_utf8(cstr(&package.manifest.id)).unwrap();
     let name = std::str::from_utf8(cstr(&package.manifest.name)).unwrap();
     let version = std::str::from_utf8(cstr(&package.manifest.version)).unwrap();
@@ -43,7 +50,7 @@ fn inspect(path: &Path, destination: Option<&Path>) -> Result<(), String> {
         println!("installed: {}", root.join("modules").join(id).display());
         println!("data: {}", root.join(id).display());
     }
-    println!("id: {id}\nname: {name}\nversion: {version}\ntarget: {}\nabi: 1\npermissions: full\nentries: {}",cube_core::TARGET,package.count);
+    println!("id: {id}\nname: {name}\nversion: {version}\ntarget: {}\nabi: 1\npermissions: full\nentries: {}",target.id,package.count);
     Ok(())
 }
 // DIRECTORY is the Cube data root (the desktop equivalent of /data/cube).
@@ -143,11 +150,24 @@ fn extract(input: &mut Input, entry: archive::Entry, path: &Path) -> io::Result<
     output.sync_all()
 }
 fn main() {
-    let args: Vec<_> = env::args_os().collect();
+    let mut args: Vec<_> = env::args_os().collect();
+    let mut selection = DEFAULT_TARGET.to_owned();
+    if let Some(index) = args.iter().position(|s| s == "--target") {
+        if index + 1 >= args.len() {
+            eprintln!("--target requires an exact target id");
+            std::process::exit(2);
+        }
+        selection = args.remove(index + 1).to_string_lossy().into_owned();
+        args.remove(index);
+    }
+    let Some(target) = TARGETS.iter().find(|t| t.id == selection) else {
+        eprintln!("unknown target: {selection}");
+        std::process::exit(2);
+    };
     let result = match args.get(1).and_then(|s| s.to_str()) {
-        Some("inspect") if args.len() == 3 => inspect(Path::new(&args[2]), None),
+        Some("inspect") if args.len() == 3 => inspect(Path::new(&args[2]), None, target),
         Some("import") if args.len() == 4 => {
-            inspect(Path::new(&args[2]), Some(Path::new(&args[3])))
+            inspect(Path::new(&args[2]), Some(Path::new(&args[3])), target)
         }
         Some("verify-elf") if args.len() == 3 => (|| {
             let mut input = Input::open(Path::new(&args[2]))?;
@@ -165,7 +185,7 @@ fn main() {
             Ok(())
         })(),
         _ => Err(
-            "usage: cubectl inspect PACKAGE | import PACKAGE DIRECTORY | verify-elf MODULE".into(),
+            "usage: cubectl inspect PACKAGE | import PACKAGE DIRECTORY | verify-elf MODULE [--target ID]".into(),
         ),
     };
     if let Err(error) = result {

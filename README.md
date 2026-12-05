@@ -12,21 +12,22 @@ Cube 1.0.0 是面向小米手环 10 Pro、固件 3.101.043 的原生功能包平
 
 ```text
 cube/
-├── crates/
-│   ├── core/              # 设备与桌面共用的包、元数据和 ELF 校验
-│   └── device/src/        # 原生主程序、固件接口、页面、键盘和功能包生命周期
-├── sdk/
-│   ├── c/                 # C 接口与模块注册入口
-│   └── rust/              # Rust 接口
-├── plugins/              # 可选的独立功能包示例目录，按需创建
-├── installer/main.lua     # 注册表盘与日志界面
-├── tools/                 # 构建、打包、校验、脚手架和 cubectl
-├── targets/               # 精确固件身份与接口指纹
-├── tests/                 # 主平台、安装器、资源与 ARM 检查
-├── assets/cube.svg        # 应用与表盘使用的图标
-├── docs/                  # 当前架构、构建与开发说明
-└── .github/               # CI 工作流与协作模板
+├── crates/core/                         # 共用包格式、输入模型及校验
+├── crates/device/                       # 共用主平台、生命周期与导航
+├── ports/band10pro/                     # 原生注册、固件调用及设备界面
+├── targets/_families/                   # 设备家族构建默认配置
+├── targets/band10pro-3.101.043/          # 精确固件身份、绑定、指纹及测试驱动
+├── installer/p67-watchface/             # 当前表盘注入、容器及打包
+├── sdk/                                # 原有 C/Rust 公共接口
+├── plugins/<id>/targets/<target-id>/    # 独立功能包的目标工程
+├── tools/buildlib/                      # 共用构建步骤与目标注册表
+├── tests/                              # 共用行为、安装器和测试支持
+├── assets/cube.svg                      # 共用图标
+├── docs/                               # 架构、构建、适配与插件开发
+└── .github/                            # 共用检查与目标构建矩阵
 ```
+
+公共 SDK 与包格式保持原样，构建显式选择精确目标；当前仍只有 `.043` 一个适配目标。目录边界及新增设备步骤见[设备与固件适配结构](docs/PORTING.md)。
 
 ## 运行流程
 
@@ -49,8 +50,8 @@ cube/
 ```sh
 python3 -m pip install -r requirements-dev.txt
 rustup target add thumbv8m.main-none-eabi --toolchain 1.85.1
-python3 tools/build.py --firmware /path/to/firmware.bin --zig /path/to/zig
-python3 tools/verify.py --firmware /path/to/firmware.bin
+python3 tools/build.py --target band10pro-3.101.043 --firmware /path/to/firmware.bin --zig /path/to/zig
+python3 tools/verify.py --target band10pro-3.101.043 --firmware /path/to/firmware.bin
 ```
 
 构建仅接受精确固件镜像，输出位于 `dist/band10pro-3.101.043/`：
@@ -59,9 +60,9 @@ python3 tools/verify.py --firmware /path/to/firmware.bin
 - `platform.ko`：原生主程序。
 - `build-report.json`、`verification.json`、`SHA256SUMS`：构建信息、验证结果与校验值。
 
-`plugins/` 可暂不创建；后续放入单个示例工程后，构建器会额外生成 `plugins/<id>.cube`。示例包独立安装，注册表盘只部署主程序。功能包开发与打包方式见[功能包开发指南（单文件）](docs/DEVELOPMENT.md)。固件镜像与构建产物不进入源码仓库。
+`plugins/<id>/targets/<target-id>/` 的 C 工程可按需加入；构建器额外输出 `dist/<target-id>/plugins/<id>.cube`。仓库中的 launcher-layout 是独立 Rust 工程，使用自己的构建脚本。示例包独立安装，注册表盘只部署主程序。功能包开发与打包方式见[功能包开发指南（单文件）](docs/DEVELOPMENT.md)。固件镜像与构建产物不进入源码仓库。
 
-版本由维护者在 GitHub Releases 手动发布。CI 自动构建、检查并上传产物，可从对应 Actions 运行的 **Artifacts → cube** 下载；发布步骤见[构建与验证](docs/BUILD.md#github-工作流)。
+版本由维护者在 GitHub Releases 手动发布。CI 自动构建、检查并上传产物，可从对应 Actions 运行的 **Artifacts → cube-band10pro-3.101.043** 下载；发布步骤见[构建与验证](docs/BUILD.md#github-工作流)。
 
 ## 验证范围
 
@@ -75,6 +76,7 @@ CI 检查主平台、共用校验器与输入模型、Lua 安装器、资源和�
 
 - [项目架构](docs/ARCHITECTURE.md)
 - [构建与验证](docs/BUILD.md)
+- [设备与固件适配结构](docs/PORTING.md)
 - [功能包开发指南：环境、SDK、资源、存储与打包（单文件）](docs/DEVELOPMENT.md)
 - [原生控件与页面生命周期依据](docs/FIRMWARE-UI.md)
 - [贡献方式](CONTRIBUTING.md)

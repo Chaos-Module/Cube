@@ -6,14 +6,13 @@ import re
 import struct
 import zipfile
 from pathlib import Path
+from buildlib.targets import load_target
 
-TARGET = "band10pro-3.101.043"
-AP_SHA256 = "519307675665e4866d722a8119a98589c397b614ac3294cb87bfc86de45756ec"
 MAX_PACKAGE = 4 * 1024 * 1024
 RESERVED_IDS = {"modules", "plugin", "archive"}
 
 
-def metadata(source, module, icon, resources=()):
+def metadata(source, module, icon, resources=(), *, target=None):
     required = {
         "schema",
         "id",
@@ -28,12 +27,13 @@ def metadata(source, module, icon, resources=()):
     }
     if set(source) != required:
         raise ValueError("manifest fields differ from schema 1")
+    target = target or load_target(source["target"])
     if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", source["id"]) or source["id"] in RESERVED_IDS:
         raise ValueError("invalid plugin id")
     if (
         source["schema"] != 1
         or source["abi"] != 1
-        or source["target"] != TARGET
+        or source["target"] != target.id
         or source["permissions"] != "full"
     ):
         raise ValueError("unsupported target or ABI")
@@ -46,12 +46,12 @@ def metadata(source, module, icon, resources=()):
     result = bytearray(256)
     result[:4] = b"CBM1"
     struct.pack_into("<HHII", result, 4, 1, 1, source["version_code"], 1)
-    result[16:48] = bytes.fromhex(AP_SHA256)
+    result[16:48] = bytes.fromhex(target.data["firmware"]["ap_sha256"])
     for offset, size, value in [
         (48, 32, source["id"]),
         (80, 64, source["name"]),
         (144, 16, source["version"]),
-        (160, 32, TARGET),
+        (160, 32, target.id),
     ]:
         value = value.encode("utf-8")
         if not value or len(value) >= size or any(b < 32 for b in value):
@@ -125,12 +125,12 @@ def write(path, entries):
             archive.writestr(info, data)
 
 
-def build(manifest_path, module_path, icon, path):
+def build(manifest_path, module_path, icon, path, *, target=None):
     source = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     module = Path(module_path).read_bytes()
     resources = resource_entries(Path(manifest_path).parent)
     entries = [
-        ("manifest.cbm", metadata(source, module, icon, resources)),
+        ("manifest.cbm", metadata(source, module, icon, resources, target=target)),
         ("icon.bin", icon),
         ("module.ko", module),
         ("manifest.json", (json.dumps(source, ensure_ascii=False, indent=2) + "\n").encode()),

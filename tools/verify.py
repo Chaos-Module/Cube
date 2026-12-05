@@ -1,83 +1,195 @@
 #!/usr/bin/env python3
-"""Check the platform and installer without testing optional feature packages."""
+"""Run common checks once, then the selected target's platform and installer checks."""
 
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
-TARGET = ROOT / "dist/band10pro-3.101.043"
+from buildlib.context import BuildContext, checksums, source_state
+from buildlib.targets import ROOT, load_target
+
+
+def common_checks():
+    python_roots = ["tools", "tests", "targets", "ports", "installer"]
+    rust_paths = sorted(
+        [
+            *ROOT.joinpath("ports").rglob("*.rs"),
+            *ROOT.joinpath("targets").rglob("*.rs"),
+            ROOT / "tools/buildlib/rust_config.rs",
+        ]
+    )
+    return [
+        ("rust-format", ["cargo", "fmt", "--all", "--", "--check"]),
+        ("port-rust-format", ["rustfmt", "--edition", "2021", "--check", *map(str, rust_paths)]),
+        ("python-lint", [sys.executable, "-m", "ruff", "check", *python_roots]),
+        ("python-format", [sys.executable, "-m", "ruff", "format", "--check", *python_roots]),
+        ("rust-core", ["cargo", "test", "--locked"]),
+        (
+            "common-python",
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests/common",
+                "-p",
+                "test_*.py",
+                "-v",
+            ],
+        ),
+    ]
+
+
+def run_checks(checks, logs, environment, results, report_path, report):
+    logs.mkdir(parents=True, exist_ok=True)
+    for name, command in checks:
+        print("+", shlex.join(command), flush=True)
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=environment,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        (logs / f"{name}.log").write_text(result.stdout, encoding="utf-8")
+        results.append({"name": name, "passed": result.returncode == 0})
+        if name == "platform-integration" and result.returncode == 0:
+            report["arm_integration"] = json.loads(result.stdout)
+        report["checks"] = results
+        report["status"] = "running" if result.returncode == 0 else "failed"
+        report["passed"] = False
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        if result.returncode:
+            print(result.stdout)
+            raise SystemExit(result.returncode)
+        print(name + ": passed", flush=True)
+    report.update(status="passed", passed=True)
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--firmware", type=Path, required=True)
+    parser.add_argument("--target")
+    parser.add_argument("--firmware", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--common-only", action="store_true")
+    group.add_argument("--skip-common", action="store_true")
     args = parser.parse_args()
-    if not (TARGET / "platform.ko").is_file():
-        parser.error("build the artifacts before verification")
-    logs = ROOT / "work/verification"
-    logs.mkdir(parents=True, exist_ok=True)
-    checks = [
+    environment = os.environ.copy()
+    if args.common_only:
+        logs = ROOT / "work/common/verification"
+        logs.mkdir(parents=True, exist_ok=True)
+        run_checks(
+            common_checks(),
+            logs,
+            environment,
+            [],
+            logs / "verification.json",
+            {"scope": "common", "device_validation": "not performed"},
+        )
+        return
+    if args.firmware is None:
+        parser.error("--firmware is required for target verification")
+    target = load_target(args.target)
+    context = BuildContext(target, args.firmware.resolve())
+    build_report = context.output / "build-report.json"
+    if not build_report.is_file():
+        parser.error("build the selected target before verification")
+    build = json.loads(build_report.read_text())
+    if build["target"] != target.id or build["configuration"] != target.data:
+        parser.error("build report differs from the selected target configuration; rebuild first")
+    for path in build["artifacts"].values():
+        if not (context.output / path).is_file():
+            parser.error(f"missing build artifact: {path}")
+    environment["CUBE_TEST_TARGET"] = target.id
+    checks = [] if args.skip_common else common_checks()
+    checks.append(
         (
             "firmware-page-abi",
-            [sys.executable, "tools/firmware_check.py", "--firmware", str(args.firmware.resolve())],
-        ),
-        ("rust-format", ["cargo", "fmt", "--all", "--", "--check"]),
-        ("python-lint", [sys.executable, "-m", "ruff", "check", "tools", "tests"]),
-        ("python-format", [sys.executable, "-m", "ruff", "format", "--check", "tools", "tests"]),
-        ("rust-core", ["cargo", "test", "--locked"]),
-        (
-            "installer-and-assets",
-            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"],
-        ),
-        (
-            "arm-integration",
-            [sys.executable, "tests/arm_smoke.py", "--firmware", str(args.firmware.resolve())],
-        ),
-    ]
-    results = []
-    arm = None
-    for name, command in checks:
-        print("+", shlex.join(command), flush=True)
-        result = subprocess.run(
-            command, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            [
+                sys.executable,
+                "tools/firmware_check.py",
+                "--target",
+                target.id,
+                "--firmware",
+                str(args.firmware.resolve()),
+            ],
         )
-        (logs / f"{name}.log").write_text(result.stdout, encoding="utf-8")
-        results.append({"name": name, "passed": result.returncode == 0})
-        if result.returncode:
-            print(result.stdout)
-            raise SystemExit(result.returncode)
-        if name == "arm-integration":
-            arm = json.loads(result.stdout)
-        print(name + ": passed", flush=True)
-    revision = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
+    )
+    for index, suite in enumerate(target.data["tests"]["suites"]):
+        checks.append(
+            (
+                f"installer-{index}",
+                [
+                    sys.executable,
+                    "-m",
+                    "unittest",
+                    "discover",
+                    "-s",
+                    str(target.path(suite)),
+                    "-p",
+                    "test_*.py",
+                    "-v",
+                ],
+            )
+        )
+    if list((target.directory / "tests").glob("test_*.py")):
+        checks.append(
+            (
+                "target-specific",
+                [
+                    sys.executable,
+                    "-m",
+                    "unittest",
+                    "discover",
+                    "-s",
+                    str(target.directory / "tests"),
+                    "-p",
+                    "test_*.py",
+                    "-v",
+                ],
+            )
+        )
+    checks.append(
+        (
+            "platform-integration",
+            [
+                sys.executable,
+                "tools/platform_smoke.py",
+                "--target",
+                target.id,
+                "--firmware",
+                str(args.firmware.resolve()),
+            ],
+        )
     )
     report = {
-        "source_revision": revision.stdout.strip() if revision.returncode == 0 else None,
+        "target": target.id,
+        **source_state(ROOT),
+        "common_checks": "delegated to common job" if args.skip_common else "included",
         "feature_package_tests": "not run",
-        "checks": results,
-        "arm_integration": arm,
         "device_validation": "not performed",
         "artifacts": {
-            p.relative_to(TARGET).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in TARGET.rglob("*")
-            if p.is_file() and p.suffix in (".ko", ".bin", ".cube")
+            path: hashlib.sha256((context.output / path).read_bytes()).hexdigest()
+            for path in build["artifacts"].values()
         },
     }
-    (TARGET / "verification.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    run_checks(
+        checks,
+        context.work / "verification",
+        environment,
+        [],
+        context.output / "verification.json",
+        report,
     )
-    sums = [
-        hashlib.sha256(p.read_bytes()).hexdigest() + "  " + p.relative_to(TARGET).as_posix()
-        for p in sorted(TARGET.rglob("*"))
-        if p.is_file() and p.name != "SHA256SUMS"
-    ]
-    (TARGET / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+    checksums(context.output)
     print("Platform checks passed; feature packages are not tested; device validation is pending.")
 
 

@@ -16,28 +16,41 @@ Python 3.11+ 负责构建、资源转换和打包。依赖版本固定在 `requi
 ```sh
 python3 -m pip install -r requirements-dev.txt
 rustup target add thumbv8m.main-none-eabi --toolchain 1.85.1
-python3 tools/build.py --firmware /path/to/firmware.bin --zig /path/to/zig
+python3 tools/build.py --target band10pro-3.101.043 --firmware /path/to/firmware.bin --zig /path/to/zig
 ```
 
-当前主程序版本为 1.0.0，来自 `Cargo.toml`。`installer/main.lua` 的 `BUILD_VERSION` 为 `0x00010000`，构建阶段检查两者一致。关于页直接显示 Cargo 版本；安装器文件名使用 `v1.0.0.bin`。
+当前主程序版本为 1.0.0，来自 `Cargo.toml`。`installer/p67-watchface/main.lua` 的 `BUILD_VERSION` 为 `0x00010000`，构建阶段检查两者一致。关于页直接显示 Cargo 版本；安装器文件名使用 `v1.0.0.bin`。
 
-`plugins/` 及其中的示例工程均可不存在。默认构建始终生成主程序与注册表盘；后续放入单个 `plugins/<id>/` 示例时，构建器会额外编译、打包并校验其 `.cube` 产物。功能包开发说明统一见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+`plugins/` 及其中的示例工程均可不存在。默认构建始终生成主程序与注册表盘；后续放入单个 `plugins/<id>/targets/<target-id>/` 示例时，构建器会额外编译、打包并校验其 `.cube` 产物。功能包开发说明统一见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
+## 目标选择和输出隔离
+
+`python3 tools/targets.py --list` 列出真实登记的目标。家族默认值由精确目标覆盖，未知目标直接拒绝。当前只有 `band10pro-3.101.043`；省略 `--target` 时使用 `targets/registry.toml` 中的默认值。目标、固件哈希、编译和注入方式完整记录在构建报告中。
+
+临时输出和目标 Cargo 产物位于 `work/<target-id>/`，最终输出位于 `dist/<target-id>/`；桌面 cubectl 仍位于 `target/debug/`。构建和验证通过报告中的 artifacts 清单定位文件。公共 SDK 不变，平台内部适配方式见 [PORTING.md](PORTING.md)。
 
 ## 自动检查
 
 构建后运行主平台检查，并在产物目录生成 `verification.json` 与 `SHA256SUMS`：
 
 ```sh
-python3 tools/verify.py --firmware /path/to/firmware.bin
+python3 tools/verify.py --target band10pro-3.101.043 --firmware /path/to/firmware.bin
 ```
 
-检查包括固件 ABI、Rust 格式、Python lint/格式、共用校验器与输入模型的 Rust 测试、安装器与资源测试、主平台 ARM 检查。不运行功能包测试，不需要示例源码或 `.cube` 产物。各项也可以单独运行：
+检查包括固件 ABI、Rust 格式、Python lint/格式、共用校验器与输入模型的 Rust 测试、安装器与资源测试、主平台 ARM 检查。不运行功能包测试，不需要示例源码或 `.cube` 产物。共用检查和目标检查也可以分开运行：
+
+```sh
+python3 tools/verify.py --common-only
+python3 tools/verify.py --target band10pro-3.101.043 --skip-common --firmware /path/to/firmware.bin
+```
+
+独立检查入口：
 
 ```sh
 cargo fmt --all -- --check
 cargo test --locked
 python3 -m unittest discover -s tests -p 'test_*.py' -v
-python3 tests/arm_smoke.py --firmware /path/to/firmware.bin
+python3 tools/platform_smoke.py --target band10pro-3.101.043 --firmware /path/to/firmware.bin
 ```
 
 Python 的安装器产物检查与 ARM 检查依赖已构建的主程序和注册表盘。`verification.json` 显式记录 `feature_package_tests: "not run"`；可选功能包出现在校验值清单中仅用于确认文件身份，不代表其业务通过测试。
@@ -58,12 +71,12 @@ Python 的安装器产物检查与 ARM 检查依赖已构建的主程序和注�
 
 ## GitHub 工作流
 
-仓库只保留 `Cube CI`：推送到 `main`、创建或更新 PR，以及手动运行时，执行主平台构建与检查，归档对应源码和产物，并上传名为 `cube` 的 Actions artifact。`plugins/` 中存在 C 示例时随构建打包，不执行功能包测试；`example-plugin/` 中的独立 Rust 示例单独构建。固件只在 runner 的临时目录下载。
+仓库只保留 `Cube CI`：推送到 `main`、创建或更新 PR，以及手动运行时，执行主平台构建与检查，归档对应源码和产物，并按注册表生成目标矩阵；共用检查运行一次，目标任务执行构建、安装器和 ARM 检查，并上传名为 `cube-<target-id>` 的 Actions artifact。`plugins/` 中存在 C 示例时随构建打包，不执行功能包测试；`plugins/launcher-layout/targets/band10pro-3.101.043/` 中的独立 Rust 示例单独构建。固件只在 runner 的临时目录下载。
 
 版本由维护者手动发布，推送版本标签不会自动创建 Release 或上传发布附件。发布时：
 
 1. 同步主程序的 Cargo 版本和安装器 `BUILD_VERSION`，选择已通过 CI 的对应提交，并手动创建版本标签。
-2. 在该次 Actions 运行的 **Artifacts → cube** 下载并解压产物，准备源码 ZIP、注册表盘、主程序、构建与验证报告及 `SHA256SUMS`。需要发布独立示例包时，另外构建并准备其 `.cube` 文件。
+2. 在该次 Actions 运行的 **Artifacts → cube-<target-id>** 下载并解压产物，准备源码 ZIP、注册表盘、主程序、构建与验证报告及 `SHA256SUMS`。需要发布独立示例包时，另外构建并准备其 `.cube` 文件。
 3. 在 GitHub Releases 手动创建发布，选择该标签，填写版本说明并上传所需附件，检查后发布。
 
 CI 不自动创建、修改或发布 Release，也不自动生成更新日志。

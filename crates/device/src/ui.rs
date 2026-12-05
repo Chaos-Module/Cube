@@ -1,5 +1,6 @@
+use crate::port::ui::{style_row, text_label};
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::{firmware as fw, ipc, plugins};
+use crate::{firmware as fw, plugins};
 use core::{mem, ptr};
 use cube_core::Error;
 use cube_sdk::{
@@ -132,22 +133,13 @@ static mut NOTE_OWNER: usize = usize::MAX;
 static mut SETTLE: u32 = 0;
 
 unsafe fn pid(desc: u32) -> Option<usize> {
-    if desc == 0 {
-        return None;
-    }
-    let key = ptr::read_volatile((desc + 0x14) as *const u32);
-    let n = (key & 65535) as usize;
-    if key >> 16 == ipc::APP_ID && n < PAGE_COUNT {
-        Some(n)
-    } else {
-        None
-    }
+    crate::port::ui::page_number(desc)
 }
 unsafe fn live(page: usize) -> bool {
     page < FRAME_COUNT
         && PAGES[page].desc != 0
         && PAGES[page].root != 0
-        && ptr::read_volatile((PAGES[page].desc + 0x30) as *const u32) == PAGES[page].root
+        && crate::port::ui::page_root(PAGES[page].desc) == PAGES[page].root
 }
 unsafe fn instance(desc: u32) -> Option<usize> {
     (0..FRAME_COUNT).find(|&n| desc != 0 && PAGES[n].desc == desc && live(n))
@@ -502,7 +494,7 @@ pub unsafe fn poll() {
             }
             nav.sent = true;
             NAVIGATION = Some(nav);
-            let result = fw::page_goto((ipc::APP_ID << 16) | nav.target as u32, nav.token, 0, 0);
+            let result = fw::page_goto(crate::port::ui::page_key(nav.target), nav.token, 0, 0);
             if result < 0 {
                 cancel_navigation(nav);
             }
@@ -550,56 +542,29 @@ pub unsafe fn poll() {
 pub unsafe fn background_ready() -> bool {
     FRONT && SETTLE == 0 && NAVIGATION.is_none() && PAGES[CURRENT].page == HOME
 }
-unsafe fn text_label(parent: u32, text: *const u8, width: i32, color: u32) -> u32 {
-    let label = fw::label_create(parent);
-    if label != 0 {
-        fw::style_apply(label, 0x2010ce5c, 255, 0);
-        fw::local_style(label, 88, color, 0);
-        fw::label_long(label, 0);
-        fw::size(label, width, fw::SIZE_CONTENT);
-        fw::label_text(label, text);
-        fw::clear_flag(label, 0x12);
-    }
-    label
-}
 unsafe fn header_icon(index: usize) {
     let mut changed = false;
     if PAGES[BUILD_PID].header == 0 {
-        let header = fw::object_create(PAGES[BUILD_PID].content, 0);
+        let header = crate::port::ui::create_header(PAGES[BUILD_PID].content);
         if header == 0 {
             return;
         }
-        for prop in [0x10, 0x11, 0x12, 0x13, 0x30] {
-            fw::local_style(header, prop, 0, 0);
-        }
-        fw::local_style(header, 29, 0, 0);
-        fw::clear_flag(header, 0x12);
-        fw::size(header, 336, fw::SIZE_CONTENT);
-        fw::align(header, 2, 0, 8);
         PAGES[BUILD_PID].header = header;
         changed = true;
     }
     let header = PAGES[BUILD_PID].header;
     if PAGES[BUILD_PID].image == 0 {
         PAGES[BUILD_PID].icon_path = plugins::icon_path(index);
-        let image = fw::image_create(header, 0);
+        let image = crate::port::ui::create_icon(header, PAGES[BUILD_PID].icon_path.as_ptr());
         if image == 0 {
             return;
         }
-        fw::image_source(image, PAGES[BUILD_PID].icon_path.as_ptr());
-        fw::size(image, 90, 90);
-        fw::align(image, 2, 0, 0);
         PAGES[BUILD_PID].image = image;
         changed = true;
     }
     if PAGES[BUILD_PID].version == 0 {
         let text = plugins::slot(index).unwrap().manifest.version.as_ptr();
-        let version = text_label(header, text, 304, 0x888888);
-        if version != 0 {
-            // LV_TEXT_ALIGN_CENTER is 2; 1 left-aligns within the wide label.
-            fw::local_style(version, 94, 2, 0);
-            fw::align(version, 2, 0, 96);
-        }
+        let version = crate::port::ui::create_version(header, text);
         PAGES[BUILD_PID].version = version;
         changed = true;
     }
@@ -609,33 +574,6 @@ unsafe fn header_icon(index: usize) {
         fw::layout(header);
     }
     PREVIOUS = header;
-}
-unsafe fn style_row(object: u32, flags: u32) {
-    if flags & (ROW_WRAP | ROW_MARQUEE) == 0 || flags & ROW_TEXT != 0 {
-        return;
-    }
-    // The exact native row updater loads primary at +0x3c and text box at
-    // +0x38. Do not guess the label by child order (trailing widgets vary).
-    let primary = ptr::read_volatile((object + 0x3c) as *const u32);
-    let text_box = ptr::read_volatile((object + 0x38) as *const u32);
-    if primary == 0 || text_box == 0 {
-        return;
-    }
-    fw::label_long(primary, if flags & ROW_MARQUEE != 0 { 3 } else { 0 });
-    fw::height(
-        primary,
-        if flags & ROW_MARQUEE != 0 {
-            48
-        } else {
-            fw::SIZE_CONTENT
-        },
-    );
-    fw::row_layout(object);
-    fw::layout(object);
-    let mut area = [0i32; 4];
-    fw::coords(text_box, area.as_mut_ptr());
-    fw::height(object, (area[3] - area[1] + 1 + 32).max(112));
-    fw::row_layout(object);
 }
 unsafe fn hash_text(text: *const u8) -> u64 {
     if text.is_null() {
@@ -741,7 +679,7 @@ unsafe fn create_row(
             truncate_rows(ROWS);
         }
         object = if flags & ROW_TEXT != 0 {
-            text_label(parent, title, 304, 0xffffff)
+            text_label(parent, title, fw::TEXT_WIDTH, 0xffffff)
         } else {
             fw::row_create(parent, title, subtitle, trailing)
         };
@@ -918,19 +856,9 @@ unsafe fn render(page: usize) {
         PAGES[page].rebuild = false;
     }
     if PAGES[page].content == 0 {
-        PAGES[page].content = fw::content_create(PAGES[page].root);
+        PAGES[page].content = crate::port::ui::create_content(PAGES[page].root, kind == KEYBOARD);
         if PAGES[page].content == 0 {
             return;
-        }
-        fw::size(PAGES[page].content, 336, 424);
-        fw::align(PAGES[page].content, 2, 0, 56);
-        fw::content_pad(
-            PAGES[page].content,
-            if kind == KEYBOARD { 0 } else { 32 },
-            0,
-        );
-        if kind == KEYBOARD {
-            fw::clear_flag(PAGES[page].content, 0x10);
         }
     }
     if PAGES[page].title == 0 {
@@ -977,7 +905,7 @@ unsafe fn render(page: usize) {
         }
         ABOUT => {
             if PAGES[page].header == 0 {
-                PAGES[page].header = crate::about::create(content);
+                PAGES[page].header = crate::port::about::create(content);
             }
         }
         KEYBOARD => {

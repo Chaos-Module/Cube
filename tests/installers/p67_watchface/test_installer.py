@@ -1,10 +1,16 @@
 import struct
 import tomllib
 import unittest
+import os
+import sys
 from pathlib import Path
 from lupa import LuaRuntime
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools"))
+from buildlib.targets import load_target  # noqa: E402
+
+TARGET = load_target(os.environ.get("CUBE_TEST_TARGET"))
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 MAJOR, MINOR, PATCH = map(int, VERSION.split("."))
 BUILD_VERSION = (MAJOR << 16) | (MINOR << 8) | PATCH
@@ -282,7 +288,7 @@ class Installer(unittest.TestCase):
         # Model the Rust module's Cargo version independently of the Lua installer.
         self.lua.globals().mock_build_version = struct.pack("<I", BUILD_VERSION)
         self.lua.execute(MOCK)
-        self.lua.execute((ROOT / "installer/main.lua").read_text())
+        self.lua.execute(TARGET.path(TARGET.data["installer"]["script"]).read_text())
 
     def test_button_deploys_and_repeat_injection_reports_success(self):
         self.lua.globals().drive_installer()

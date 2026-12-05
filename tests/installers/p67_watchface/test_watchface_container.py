@@ -2,17 +2,33 @@
 
 from pathlib import Path
 import re
+import json
 import sys
 import tomllib
 import unittest
+import os
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools"))
+from buildlib.targets import load_target  # noqa: E402
+
+TARGET = load_target(os.environ.get("CUBE_TEST_TARGET"))
 sys.path.insert(0, str(ROOT / "tools"))
 import assets  # noqa: E402
 import installer  # noqa: E402
 
 
 class WatchfaceContainer(unittest.TestCase):
+    def test_selected_lua_directory_is_enforced_during_round_trip(self):
+        prefix = "_lua/fixture-device/"
+        packed = installer.pack(self.resources, assets.preview(), resource_prefix=prefix)
+        entries = installer.inspect(packed, resource_prefix=prefix)
+        self.assertEqual(entries[prefix + "main.lua"], b"print('native')")
+        with self.assertRaisesRegex(ValueError, "outside the device Lua directory"):
+            installer.inspect(packed)
+        with self.assertRaisesRegex(ValueError, "invalid device Lua directory"):
+            installer.pack(self.resources, assets.preview(), resource_prefix="_lua/../")
+
     def setUp(self):
         self.resources = [
             ("main.lua", b"print('native')"),
@@ -64,21 +80,33 @@ class WatchfaceContainer(unittest.TestCase):
             "version"
         ]
         artifact = (
-            ROOT / "dist/band10pro-3.101.043" / f"cube-installer-10pro-3.101.043-v{version}.bin"
+            ROOT
+            / "dist"
+            / TARGET.id
+            / TARGET.data["installer"]["filename"].format(
+                firmware=TARGET.data["version"], version=version
+            )
         )
         packed = artifact.read_bytes()
         # The numeric ID check is independent of this project's container reader.
         self.assertIsNotNone(re.fullmatch(rb"[0-9]{12}", packed[0x28:0x34]))
-        entries = installer.inspect(packed)
+        prefix = TARGET.data["installer"]["resource_prefix"]
+        entries = installer.inspect(packed, resource_prefix=prefix)
         self.assertEqual(
-            entries["_lua/xiaomi-band-10-pro/main.lua"], (ROOT / "installer/main.lua").read_bytes()
+            entries[prefix + "main.lua"],
+            TARGET.path(TARGET.data["installer"]["script"]).read_bytes(),
         )
         self.assertEqual(
-            entries["_lua/xiaomi-band-10-pro/platform.bin"],
-            (artifact.parent / "platform.ko").read_bytes(),
+            entries[prefix + "platform.bin"],
+            (
+                artifact.parent
+                / json.loads((artifact.parent / "build-report.json").read_text())["artifacts"][
+                    "platform"
+                ]
+            ).read_bytes(),
         )
-        self.assertEqual(entries["_lua/xiaomi-band-10-pro/icon.bin"], assets.icon(96))
-        self.assertEqual(entries["_lua/xiaomi-band-10-pro/logo.bin"], assets.icon(64))
+        self.assertEqual(entries[prefix + "icon.bin"], assets.icon(96))
+        self.assertEqual(entries[prefix + "logo.bin"], assets.icon(64))
 
 
 if __name__ == "__main__":

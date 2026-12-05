@@ -7,7 +7,18 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  targets:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: targets
+        run: echo "matrix=$(python3 tools/targets.py --list --json)" >> "$GITHUB_OUTPUT"
+  common:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -15,22 +26,45 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.85.1
         with:
           components: rustfmt
-          targets: thumbv8m.main-none-eabi
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+      - run: python3 -m pip install -r requirements-dev.txt
+      - run: python3 tools/verify.py --common-only
+  verify:
+    needs: [targets, common]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          components: rustfmt
+          targets: ${{ matrix.rust_target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
       - run: python3 -m pip install -r requirements-dev.txt
       - name: Retrieve exact firmware input
         env:
-          FIRMWARE_URL: https://github.com/hrk666666/firmware-archives-public/releases/download/firmware-miwear.watch.p67cn-v3.101.043-c07896c1/miwear.watch.p67cn_v3.101.043_full_a4ce8564.bin
+          FIRMWARE_URL: ${{ matrix.firmware_url }}
         run: curl --fail --location --retry 3 --silent --show-error --output "$RUNNER_TEMP/firmware.bin" "$FIRMWARE_URL"
-      - name: Build platform and any optional example
-        run: python3 tools/build.py --firmware "$RUNNER_TEMP/firmware.bin" --zig "$(python3 -c 'import pathlib,ziglang;print(pathlib.Path(ziglang.__file__).parent / "zig")')"
-      - name: Verify platform, installer and ARM platform execution
-        run: python3 tools/verify.py --firmware "$RUNNER_TEMP/firmware.bin"
+      - name: Build selected platform and optional C feature projects
+        env:
+          CUBE_BUILD_TARGET: ${{ matrix.target }}
+        run: python3 tools/build.py --target "$CUBE_BUILD_TARGET" --firmware "$RUNNER_TEMP/firmware.bin" --zig "$(python3 -c 'import pathlib,ziglang;print(pathlib.Path(ziglang.__file__).parent / "zig")')"
+      - name: Verify target platform and selected installer
+        env:
+          CUBE_BUILD_TARGET: ${{ matrix.target }}
+        run: python3 tools/verify.py --target "$CUBE_BUILD_TARGET" --skip-common --firmware "$RUNNER_TEMP/firmware.bin"
       - name: Archive corresponding source
         run: python3 tools/source_archive.py dist/cube-source.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: cube
+          name: cube-${{ matrix.target }}
           path: dist/
