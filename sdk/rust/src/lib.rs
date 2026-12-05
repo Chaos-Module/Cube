@@ -13,6 +13,14 @@ pub const ROW_RADIO: u32 = 16;
 pub const ROW_TEXT: u32 = 32;
 pub const ROW_WRAP: u32 = 64;
 pub const ROW_MARQUEE: u32 = 128;
+/// Optional flag on PluginV1.page_count; the low bits remain the page count.
+pub const PLUGIN_DIRECTORY: u32 = 1 << 31;
+pub const DIRECTORY_NAME_BYTES: usize = 97;
+pub const DIRECTORY_PAGE_ROWS: u32 = 9;
+pub const DATA_RELATIVE_PATH_BYTES: usize = 249;
+pub const DIRECTORY_OTHER: u8 = 0;
+pub const DIRECTORY_FOLDER: u8 = 1;
+pub const DIRECTORY_FILE: u8 = 2;
 
 #[repr(C)]
 pub struct HostV1 {
@@ -36,6 +44,27 @@ pub struct UiV1 {
         flags: u32,
     ) -> u32,
 }
+
+#[repr(C)]
+pub struct DirectoryEntryV1 {
+    pub kind: u8,
+    pub name: [u8; DIRECTORY_NAME_BYTES],
+}
+
+/// Available to plug-ins declaring PLUGIN_DIRECTORY. The path is relative to
+/// /data and may be empty for the root. The return is a row count or error.
+#[repr(C)]
+pub struct DirectoryUiV1 {
+    pub ui: UiV1,
+    pub read_directory: unsafe extern "C" fn(
+        owner: u32,
+        path: *const u8,
+        path_length: u32,
+        offset: u32,
+        rows: *mut DirectoryEntryV1,
+        capacity: u32,
+    ) -> i32,
+}
 #[repr(C)]
 pub struct PluginV1 {
     pub size: u32,
@@ -52,6 +81,16 @@ pub struct PluginV1 {
 // Descriptors and their strings are immutable after publication. Function calls
 // and mutable plugin state stay on the firmware UI owner thread.
 unsafe impl Sync for PluginV1 {}
+
+impl PluginV1 {
+    pub fn pages(&self) -> u32 {
+        self.page_count & !PLUGIN_DIRECTORY
+    }
+
+    pub fn has_directory_ui(&self) -> bool {
+        self.page_count & PLUGIN_DIRECTORY != 0
+    }
+}
 
 /// Publish an immutable descriptor from the stock modlib constructor. Only the
 /// hash-pinned 10 Pro .043 entry ABI is available in this initial SDK.

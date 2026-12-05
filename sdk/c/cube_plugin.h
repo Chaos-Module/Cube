@@ -16,6 +16,13 @@
 #define CUBE_ROW_TEXT 32u /* plain white wrapping text; no card/event/subtitle */
 #define CUBE_ROW_WRAP 64u /* wrap primary title and grow card height */
 #define CUBE_ROW_MARQUEE 128u /* one-line circular scrolling primary title */
+#define CUBE_PLUGIN_DIRECTORY UINT32_C(0x80000000) /* flag on page_count */
+#define CUBE_DIRECTORY_NAME_BYTES 97u
+#define CUBE_DIRECTORY_PAGE_ROWS 9u
+#define CUBE_DATA_RELATIVE_PATH_BYTES 249u
+#define CUBE_DIRECTORY_OTHER 0u
+#define CUBE_DIRECTORY_FOLDER 1u
+#define CUBE_DIRECTORY_FILE 2u
 
 typedef struct cube_host_v1 {
     uint32_t size, abi, owner;
@@ -27,6 +34,16 @@ typedef struct cube_ui_v1 {
     uint32_t (*row)(uint32_t parent, const char *title, const char *subtitle,
                     uint32_t action, uint32_t flags);
 } cube_ui_v1;
+typedef struct cube_directory_entry_v1 {
+    uint8_t kind;
+    uint8_t name[CUBE_DIRECTORY_NAME_BYTES];
+} cube_directory_entry_v1;
+typedef struct cube_directory_ui_v1 {
+    cube_ui_v1 ui;
+    int32_t (*read_directory)(uint32_t owner, const uint8_t *path,
+                              uint32_t path_length, uint32_t offset,
+                              cube_directory_entry_v1 *rows, uint32_t capacity);
+} cube_directory_ui_v1;
 typedef struct cube_plugin_v1 {
     uint32_t size, magic, abi;
     const char *id;
@@ -62,6 +79,8 @@ int32_t cube_keyboard_open_043(const cube_input_v1 *request);
 _Static_assert(sizeof(cube_host_v1)==20, "host ABI");
 _Static_assert(sizeof(cube_ui_v1)==20, "UI ABI");
 _Static_assert(sizeof(cube_plugin_v1)==40, "plugin ABI");
+_Static_assert(sizeof(cube_directory_ui_v1)==24, "directory UI ABI");
+_Static_assert(sizeof(cube_directory_entry_v1)==98, "directory record ABI");
 _Static_assert(sizeof(cube_input_v1)==36, "input ABI");
 #endif
 #endif

@@ -1,6 +1,7 @@
 #![no_std]
 #![allow(static_mut_refs)]
 mod about;
+mod directory;
 mod firmware;
 mod ipc;
 mod keyboard;

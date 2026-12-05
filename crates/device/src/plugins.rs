@@ -480,8 +480,8 @@ pub unsafe fn register(descriptor: *const PluginV1) -> Result<(), Error> {
     if d.size != mem::size_of::<PluginV1>() as u32
         || d.magic != DESCRIPTOR_MAGIC
         || d.abi != 1
-        || d.page_count == 0
-        || d.page_count > 256
+        || d.pages() == 0
+        || d.pages() > 256
         || d.id.is_null()
         || d.activate.is_none()
         || d.deactivate.is_none()

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::{firmware as fw, ipc, plugins};
+use crate::{directory, firmware as fw, ipc, plugins};
 use core::{mem, ptr};
 use cube_core::Error;
 use cube_sdk::{
-    UiV1, ROW_CHECKED, ROW_INFO, ROW_LINK, ROW_MARQUEE, ROW_RADIO, ROW_SWITCH, ROW_TEXT, ROW_WRAP,
+    DirectoryEntryV1, DirectoryUiV1, UiV1, ROW_CHECKED, ROW_INFO, ROW_LINK, ROW_MARQUEE, ROW_RADIO,
+    ROW_SWITCH, ROW_TEXT, ROW_WRAP,
 };
 pub const PAGE_COUNT: usize = 11;
 pub const KEYBOARD: usize = 10;
@@ -384,7 +385,7 @@ pub unsafe extern "C" fn open_plugin_page(owner: u32, page: u32) -> i32 {
     let Some(slot) = plugins::slot(index) else {
         return -(Error::NotFound as i32);
     };
-    if !slot.active || slot.descriptor.is_null() || page >= (*slot.descriptor).page_count {
+    if !slot.active || slot.descriptor.is_null() || page >= (*slot.descriptor).pages() {
         return -(Error::NotFound as i32);
     }
     if !FRONT
@@ -824,6 +825,22 @@ unsafe extern "C" fn row(
     }
     object
 }
+
+unsafe extern "C" fn read_directory(
+    owner: u32,
+    path: *const u8,
+    length: u32,
+    offset: u32,
+    rows: *mut DirectoryEntryV1,
+    capacity: u32,
+) -> i32 {
+    if !PLUGIN_RENDERING
+        || plugins::owner_slot(owner) != Some((PAGES[BUILD_PID].data & 255) as usize)
+    {
+        return -(Error::Busy as i32);
+    }
+    directory::read(path, length, offset, rows, capacity)
+}
 unsafe fn add(title: &[u8], subtitle: Option<&[u8]>, action: u32, flags: u32) {
     create_row(
         PAGES[BUILD_PID].content,
@@ -879,7 +896,7 @@ unsafe fn title(frame: usize) -> *const u8 {
                 }
                 if slot.active
                     && !slot.descriptor.is_null()
-                    && PAGES[frame].data >> 8 < (*slot.descriptor).page_count
+                    && PAGES[frame].data >> 8 < (*slot.descriptor).pages()
                 {
                     return ((*slot.descriptor).title.unwrap())(PAGES[frame].data >> 8);
                 }
@@ -990,9 +1007,7 @@ unsafe fn render(page: usize) {
                 if kind == FIRST_PLUGIN {
                     header_icon(index);
                 }
-                if slot.active
-                    && !slot.descriptor.is_null()
-                    && number >= (*slot.descriptor).page_count
+                if slot.active && !slot.descriptor.is_null() && number >= (*slot.descriptor).pages()
                 {
                     add(
                         "此页面已更新，请返回功能首页\0".as_bytes(),
@@ -1001,7 +1016,8 @@ unsafe fn render(page: usize) {
                         ROW_INFO,
                     );
                 } else if slot.active && !slot.descriptor.is_null() {
-                    let api = UiV1 {
+                    let descriptor = &*slot.descriptor;
+                    let mut api = UiV1 {
                         size: mem::size_of::<UiV1>() as u32,
                         abi: 1,
                         owner: plugins::owner(index),
@@ -1009,7 +1025,17 @@ unsafe fn render(page: usize) {
                         row,
                     };
                     PLUGIN_RENDERING = true;
-                    let result = ((*slot.descriptor).render.unwrap())(number, &api);
+                    let render = descriptor.render.unwrap();
+                    let result = if descriptor.has_directory_ui() {
+                        api.size = mem::size_of::<DirectoryUiV1>() as u32;
+                        let directory_ui = DirectoryUiV1 {
+                            ui: api,
+                            read_directory,
+                        };
+                        render(number, ptr::addr_of!(directory_ui).cast::<UiV1>())
+                    } else {
+                        render(number, &api)
+                    };
                     PLUGIN_RENDERING = false;
                     if result != 0 {
                         add("功能页面暂不可用\0".as_bytes(), None, 0, ROW_INFO);
@@ -1136,7 +1162,7 @@ unsafe extern "C" fn click(event: u32) -> u32 {
         if let Some(slot) = plugins::slot(index) {
             if slot.active
                 && !slot.descriptor.is_null()
-                && PAGES[page].data >> 8 < (*slot.descriptor).page_count
+                && PAGES[page].data >> 8 < (*slot.descriptor).pages()
             {
                 ARMED_DELETE = usize::MAX;
                 ((*slot.descriptor).event.unwrap())(PAGES[page].data >> 8, action);

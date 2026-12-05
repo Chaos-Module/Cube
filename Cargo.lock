@@ -55,6 +55,9 @@ dependencies = [
 [[package]]
 name = "cube-sdk"
 version = "1.0.0"
+dependencies = [
+ "cube-core",
+]
 
 [[package]]
 name = "cubectl"

@@ -541,6 +541,29 @@ HostV1 提供 owner、open_page(owner,page) 与 redraw(owner)。owner 是本次�
 
 UiV1 提供 parent 与 row(parent,title,subtitle,action,flags)。subtitle 可传 NULL；action 为 16 位。CUBE_ROW_INFO=1 是信息行，CUBE_ROW_LINK=2 是导航箭头，CUBE_ROW_SWITCH=4 是原生开关，CUBE_ROW_CHECKED=8 是选中态，CUBE_ROW_RADIO=16 是单选圆点；普通动作传 0。LINK、SWITCH、RADIO 互斥，CHECKED 与开关或单选组合。CUBE_ROW_TEXT=32 为无卡片、无动作的白色自动换行文字，subtitle 必须 NULL；CUBE_ROW_WRAP=64 为按钮标题自动换行并自适应卡片高度；CUBE_ROW_MARQUEE=128 为单行循环滚动标题。WRAP 与 MARQUEE 互斥；TEXT 不可搭配交互外观或 MARQUEE。显式 \n 也会换行。文本在 row 调用中由原生标签复制，动态字符串至少活到该调用返回。公共 row 只能在本次 render 中对 ui.parent 使用，每次最多 32 行。Cube 为一级页面追加的启停、删除使用独立回调，不占用模块 action 编号，子级不显示这两项。
 
+需要浏览 `/data` 的模块可在描述符的 `page_count` 中置位
+`CUBE_PLUGIN_DIRECTORY`（`0x80000000`）。包 ABI 仍为 1，启用该标记的包要求
+宿主支持扩展。渲染时先核对 `ui->size >= sizeof(cube_directory_ui_v1)`，
+再读取以下表尾。普通模块继续接收原长度的 UI 表。
+
+```c
+typedef struct cube_directory_entry_v1 {
+    uint8_t kind;      /* 0 其他、1 子目录、2 普通文件 */
+    uint8_t name[97];  /* 以 NUL 结尾，保留原始字节 */
+} cube_directory_entry_v1;
+typedef struct cube_directory_ui_v1 {
+    cube_ui_v1 ui;
+    int32_t (*read_directory)(uint32_t owner, const uint8_t *path,
+                              uint32_t path_length, uint32_t offset,
+                              cube_directory_entry_v1 *rows, uint32_t capacity);
+} cube_directory_ui_v1;
+```
+
+传入本次 render 的 `ui->owner`。路径为空时列出 `/data`，其他路径相对 `/data`，
+最长 249 字节。每次最多读取 9 条，按文件系统顺序返回并跳过点目录，偏移以条目计。
+函数返回实际条数或负错误。路径和输出都由调用方借出，函数返回后即可复用。
+选择文件名时应保留原始字节，展示时再将非 UTF-8 或不可见字符替换为提示。
+
 功能模块可直接调用精确固件入口；完整权限不会因使用公共 UI 组件而受限。
 
 ### CBR1 注册与 CBH1 注入
