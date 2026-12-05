@@ -25,7 +25,7 @@ cube/
 ├── tests/                 # 主平台、安装器、资源与 ARM 检查
 ├── assets/cube.svg        # 应用与表盘使用的图标
 ├── docs/                  # 当前架构、构建与开发说明
-└── .github/               # CI、发布工作流和协作模板
+└── .github/               # CI 工作流与协作模板
 ```
 
 ## 运行流程
@@ -60,6 +60,8 @@ python3 tools/verify.py --firmware /path/to/firmware.bin
 - `build-report.json`、`verification.json`、`SHA256SUMS`：构建信息、验证结果与校验值。
 
 `plugins/` 可暂不创建；后续放入单个示例工程后，构建器会额外生成 `plugins/<id>.cube`。示例包独立安装，注册表盘只部署主程序。功能包开发与打包方式见[功能包开发指南（单文件）](docs/DEVELOPMENT.md)。固件镜像与构建产物不进入源码仓库。
+
+版本由维护者在 GitHub Releases 手动发布。CI 自动构建、检查并上传产物，可从对应 Actions 运行的 **Artifacts → cube** 下载；发布步骤见[构建与验证](docs/BUILD.md#github-工作流)。
 
 ## 验证范围
 
